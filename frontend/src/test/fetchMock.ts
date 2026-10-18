@@ -14,7 +14,8 @@ export function mockFetch(routes: Record<string, Responder>) {
   const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const key = `${init?.method ?? "GET"} ${new URL(url, "http://localhost").pathname}`;
-    calls.push({ key, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    const raw = init?.body;
+    calls.push({ key, body: typeof raw === "string" ? JSON.parse(raw) : raw ?? undefined });
     const responder = routes[key];
     if (!responder) throw new TypeError("Failed to fetch");
     return responder(init);

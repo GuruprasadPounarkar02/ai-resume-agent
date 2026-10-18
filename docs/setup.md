@@ -103,6 +103,26 @@ cd backend && pytest
 cd ../frontend && npm test
 ```
 
+## Updating to a new version
+
+After replacing the project files with a newer version, install any new dependencies and restart:
+
+```bash
+cd backend
+source .venv/bin/activate          # Windows: .venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Database changes are applied automatically when the backend starts. Your `backend/.env` and `backend/data/` are
+not part of the download, so keep them when you copy new files in.
+
 ## Troubleshooting
 
 | Symptom | Fix |
@@ -114,4 +134,8 @@ cd ../frontend && npm test
 | Test prompt times out | The model is still loading or too large for your machine. Try again, use a smaller model, or raise `OLLAMA_TIMEOUT_SECONDS`. |
 | `ModuleNotFoundError: app` | Run `uvicorn` and `pytest` from inside the `backend/` folder. |
 | Port 8000 or 5173 already in use | Stop the other process, or start uvicorn with `--port 8001` and run the frontend with `VITE_BACKEND_URL=http://127.0.0.1:8001`. |
+| "This PDF has no selectable text" | The PDF is a scanned image. Export your resume from Word or Google Docs as PDF or .docx instead. |
+| Reading a resume times out | Use a smaller model, or raise `OLLAMA_EXTRACTION_TIMEOUT_SECONDS` in `backend/.env` and restart the backend. |
+| Profile draft is thin or misses sections | Try a larger general-purpose model. Coding models are weaker at reading prose. |
+| `pip install` fails building `lxml` or `PyMuPDF` | Your Python is newer than the published packages. Install Python 3.13, recreate `.venv` with `python3.13 -m venv .venv`, and install again. |
 | Start again with an empty database | Stop the backend and delete `backend/data/careerpilot.db`. It is recreated on next start. |

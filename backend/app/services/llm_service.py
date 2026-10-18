@@ -170,12 +170,16 @@ class LLMService:
         *,
         timeout: float = 120.0,
         health_timeout: float = 3.0,
+        num_ctx: int | None = None,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.model = (model or "").strip() or None
         self.timeout = timeout
         self.health_timeout = health_timeout
+        # Context window in tokens. Kept the same for every call so Ollama does
+        # not reload the model between requests.
+        self.num_ctx = num_ctx
         self._transport = transport  # injectable for tests
 
     @classmethod
@@ -185,6 +189,7 @@ class LLMService:
             settings.ollama_model,
             timeout=settings.ollama_timeout_seconds,
             health_timeout=settings.ollama_health_timeout_seconds,
+            num_ctx=settings.ollama_num_ctx,
             transport=transport,
         )
 
@@ -244,29 +249,34 @@ class LLMService:
         *,
         json_schema: dict[str, Any] | None = None,
         temperature: float = 0.0,
+        timeout: float | None = None,
     ) -> str:
         """Send a non-streaming chat request and return the assistant text."""
         if not self.model:
             raise ModelNotConfiguredError()
+        timeout = timeout or self.timeout
 
+        options: dict[str, Any] = {"temperature": temperature}
+        if self.num_ctx:
+            options["num_ctx"] = self.num_ctx
         body: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
             "stream": False,
-            "options": {"temperature": temperature},
+            "options": options,
         }
         if json_schema is not None:
             body["format"] = json_schema
 
         started = time.perf_counter()
         try:
-            with self._client(self.timeout) as client:
+            with self._client(timeout) as client:
                 resp = client.post("/api/chat", json=body)
         except httpx.ConnectError as exc:
             raise OllamaUnavailableError(self.base_url) from exc
         except httpx.TimeoutException as exc:
-            logger.warning("llm_timeout model=%s timeout=%.0fs", self.model, self.timeout)
-            raise LLMTimeoutError(self.timeout) from exc
+            logger.warning("llm_timeout model=%s timeout=%.0fs", self.model, timeout)
+            raise LLMTimeoutError(timeout) from exc
         except httpx.HTTPError as exc:
             raise LLMResponseError("The request to Ollama failed.") from exc
 
@@ -294,6 +304,7 @@ class LLMService:
         user: str,
         schema: type[T],
         max_attempts: int = 2,
+        timeout: float | None = None,
     ) -> T:
         """Ask the model for JSON matching ``schema`` and validate it with Pydantic.
 
@@ -309,7 +320,7 @@ class LLMService:
         last_problem = "unknown"
 
         for attempt in range(1, max_attempts + 1):
-            raw = self.chat(messages, json_schema=json_schema)
+            raw = self.chat(messages, json_schema=json_schema, timeout=timeout)
             try:
                 return schema.model_validate(parse_json_response(raw))
             except LLMResponseError as exc:

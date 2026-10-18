@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
-from app.api import health
+from app.api import health, profiles, resumes
 from app.api import settings as settings_api
 from app.config import Settings, get_settings
 from app.database import build_engine, build_session_factory, run_migrations
@@ -67,6 +67,8 @@ def create_app(settings: Settings | None = None, llm_service: LLMService | None 
 
     app.include_router(health.router)
     app.include_router(settings_api.router)
+    app.include_router(resumes.router)
+    app.include_router(profiles.router)
     return app
 
 

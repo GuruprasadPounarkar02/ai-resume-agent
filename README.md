@@ -5,9 +5,10 @@ graduate and junior roles, explains how well you match each one, and drafts trut
 for you to review. All AI runs on your own computer through [Ollama](https://ollama.com) — no OpenAI, Anthropic or other
 paid AI API is used.
 
-> **Status: Phase 1 (foundation) is complete.** The backend, database, local-AI connection checks, settings and the
-> web interface run and are tested. Resume upload, job discovery, matching, tailoring, cover letters and application
-> tracking are not built yet — see [Roadmap](#roadmap).
+> **Status: Phases 1–2 are complete.** The foundation (backend, database, local-AI checks, settings, web interface)
+> and resume management (upload, text extraction, AI profile extraction with evidence checks, review and correction)
+> run and are tested. Job discovery, matching, tailoring, cover letters and application tracking are not built yet —
+> see [Roadmap](#roadmap).
 
 ## The problem
 
@@ -19,14 +20,33 @@ the repetitive parts while keeping you in control: it never invents experience, 
 
 - **Pre-flight check** — a dashboard that checks, in order, that the backend, database, Ollama and your chosen model
   are working, and lets you send a test prompt to the model. Each failure says exactly how to fix it.
+- **Resume profile** — upload a PDF or Word (.docx) resume. CareerPilot checks the file's real contents (not just its
+  name), extracts the text on your computer, then:
+  - reads everything it can with plain rules, so it works even when Ollama is off or the model misses things:
+    contact details, name and location, the summary paragraph, skills written as `Label: a, b, c`,
+    "Technologies:" lines, degree names, certifications, and whole experience/project/education entries from
+    common layouts (a line with a date range, then a title, then bullet points);
+  - asks your local model to read the Education, Experience and Projects sections **one at a time** (small models
+    are far more reliable with one short section than with a whole resume), then combines its answer with the
+    rules: entries the model missed are added, empty fields are filled, and bullet points are always copied
+    word for word from your resume;
+  - **checks every item against your resume text.** Each skill, employer, institution, project and certification shows
+    the line and section it was found in. Anything not found — and any highlight containing numbers that aren't in
+    your resume — is flagged so you can keep or remove it;
+  - shows the result as an editable draft. Nothing is used until you save it, and a saved profile is never overwritten
+    automatically.
+
+  Every upload is kept as a separate version; the original file is stored once and never modified. Scanned PDFs,
+  password-protected files, damaged files, legacy `.doc` files and duplicates are rejected with a clear reason.
 - **Settings** — choose target countries, role levels (graduate, fresher, junior, entry-level, internship), job titles,
   work modes, keywords and a minimum match score. Saved in the local database.
 - **Local LLM service** — one module (`backend/app/services/llm_service.py`) handles all model calls: availability
   checks, timeouts, JSON-schema structured output, Pydantic validation, one automatic retry on malformed output, and
-  safe wrapping of untrusted text (job descriptions) to resist prompt injection. It never logs prompt contents.
+  safe wrapping of untrusted text (resumes, job descriptions) to resist prompt injection. It never logs prompt
+  contents.
 - **Consistent, safe errors** — every API error has the same shape with a user-friendly message and hint; stack traces
   and submitted values are never sent to the browser.
-- **Tests** — 41 backend tests and 15 frontend tests, none of which need a real model or internet access.
+- **Tests** — 121 backend tests and 24 frontend tests, none of which need a real model or internet access.
 
 ## Architecture
 
@@ -35,10 +55,12 @@ the repetitive parts while keeping you in control: it never invents experience, 
         │  /api/*  (proxied by Vite in development)
         ▼
  FastAPI backend (:8000, bound to 127.0.0.1)
-   ├── api/            HTTP routes (health, settings)
-   ├── services/       business logic (llm_service: the only code that talks to the model)
+   ├── api/            HTTP routes (health, settings, resumes, profile)
+   ├── services/       business logic (llm_service is the only code that talks to the model;
+   │                   resume_parser reads PDF/DOCX; profile_extractor builds and checks the profile)
    ├── repositories/   database access
    ├── models/         SQLAlchemy tables      ──►  SQLite file in backend/data/  (migrated by Alembic)
+   │                                         ──►  original uploads in backend/data/uploads/
    └── errors.py       user-safe error responses
         │
         ▼  HTTP, local only
@@ -52,6 +74,7 @@ More detail: [docs/architecture.md](docs/architecture.md). Privacy model: [docs/
 | Area | Choice |
 | --- | --- |
 | Backend | Python 3.11+ (tested on 3.13), FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, httpx |
+| Documents | PyMuPDF (PDF text), python-docx (Word text, including tables, headers and text boxes) |
 | Database | SQLite (PostgreSQL-ready through SQLAlchemy) |
 | Local AI | Ollama HTTP API with JSON-schema structured output |
 | Frontend | React 19, TypeScript, Vite, React Router, self-hosted Instrument Sans font |
@@ -66,11 +89,13 @@ backend/
     config.py            settings from environment / backend/.env
     database.py          engine, sessions, migrations, DB health
     errors.py            error shape and handlers
-    api/                 health.py, settings.py, deps.py
-    models/              app_setting.py
-    repositories/        settings_repository.py
-    schemas/             settings.py (Pydantic request/response models)
-    services/            llm_service.py
+    api/                 health.py, settings.py, resumes.py, profiles.py, deps.py
+    models/              app_setting.py, resume.py, candidate.py
+    repositories/        settings, resume and candidate data access
+    schemas/             settings.py, resume.py, candidate.py (Pydantic models)
+    services/            llm_service.py, resume_parser.py, resume_sections.py (rule-based reading),
+                         profile_extractor.py, resume_service.py
+    utils/               security.py (upload checks, safe storage), text_processing.py
   alembic/               migrations
   tests/                 pytest suite (Ollama is faked)
   requirements.txt       runtime dependencies
@@ -78,8 +103,8 @@ backend/
   .env.example
 frontend/
   src/
-    pages/               DashboardPage, SettingsPage (+ tests)
-    components/          StatusMark, TagInput, ChipToggleGroup, ErrorNotice
+    pages/               DashboardPage, ResumeProfilePage, SettingsPage (+ tests)
+    components/          FileDrop, ProfileEditor, SkillsEditor, EvidenceNote, StatusMark, TagInput, …
     services/api.ts      typed API client
     hooks/useApi.ts      loading / error / reload state
     layouts/AppLayout.tsx
@@ -143,7 +168,8 @@ npm run dev
 ```
 
 Open <http://127.0.0.1:5173>. The pre-flight check should show five green ticks once Ollama is running and you
-have clicked **Run test prompt**.
+have clicked **Run test prompt**. Then open **Resume profile** and upload your resume. Reading it with a 7B model
+on a laptop usually takes one to three minutes.
 
 ### Verify the Ollama connection from the command line
 
@@ -163,8 +189,12 @@ Bigger models are more accurate but slower and need more memory.
 | 16 GB RAM, or a GPU with 6–8 GB | `qwen2.5:7b` | 4.7 GB |
 | 32 GB RAM, or a GPU with 12 GB+ | a 14B-class model such as `qwen2.5:14b` | 9 GB |
 
-`llama3.2:3b` is the default suggestion because it runs on most laptops. If extraction quality is poor in later
-phases, move up a size. Check <https://ollama.com/library> for current models and sizes. CareerPilot never downloads
+`llama3.2:3b` is the default suggestion because it runs on most laptops. Resume extraction produces a large
+structured answer, so small models are faster but miss more details. CareerPilot reads each section separately and
+fills gaps with layout rules, so even a small model gives a complete draft for most resumes; a larger model mainly
+helps with unusual layouts. Coding models (for example `qwen2.5-coder`) produce clean JSON but are weaker at
+reading prose than general models of the same size. Every extracted item is checked against your resume either
+way. Check <https://ollama.com/library> for current models and sizes. CareerPilot never downloads
 a model by itself.
 
 ## Environment variables
@@ -180,8 +210,11 @@ need.
 | `AUTO_MIGRATE` | `true` | Run Alembic migrations on startup |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Where Ollama listens |
 | `OLLAMA_MODEL` | *(empty)* | Model name as shown by `ollama list` |
-| `OLLAMA_TIMEOUT_SECONDS` | `120` | Per-request timeout for model calls |
-| `MAX_UPLOAD_SIZE_MB` | `10` | Resume upload limit (used from Phase 2) |
+| `OLLAMA_TIMEOUT_SECONDS` | `120` | Timeout for short model calls (e.g. the test prompt) |
+| `OLLAMA_EXTRACTION_TIMEOUT_SECONDS` | `600` | Timeout for reading a resume, which generates much more output |
+| `OLLAMA_NUM_CTX` | `8192` | Context window requested from Ollama; must fit the resume and the answer |
+| `MAX_UPLOAD_SIZE_MB` | `10` | Resume upload limit |
+| `MAX_RESUME_CHARS_FOR_LLM` | `16000` | Longest resume text sent to the model (the full text is still stored) |
 | `FRONTEND_URL` | `http://localhost:5173` | Allowed browser origin (CORS) |
 
 ## Running tests and checks
@@ -189,7 +222,7 @@ need.
 ```bash
 # backend (with the virtual environment active)
 cd backend
-pytest                 # 41 tests; the real-Ollama test is skipped
+pytest                 # 121 tests; the real-Ollama test is skipped
 ruff check .
 ruff format --check .
 
@@ -198,7 +231,7 @@ RUN_OLLAMA_TESTS=1 pytest -m ollama          # PowerShell: $env:RUN_OLLAMA_TESTS
 
 # frontend
 cd frontend
-npm test               # 15 tests
+npm test               # 24 tests
 npm run typecheck
 npm run build
 ```
@@ -216,7 +249,10 @@ To run them by hand: `cd backend && alembic upgrade head`. To add one after chan
 - Private files (resumes, generated documents, the database) live in `backend/data/`, outside the frontend, and are
   excluded from git.
 - Logs record operational metadata (model name, timings, error codes), never prompt or resume contents.
-- Job descriptions will be treated as untrusted data: they are wrapped so instructions inside them are not followed.
+- Uploaded resumes are stored under random file names with owner-only permissions, are never served as static files
+  (only through `GET /api/resumes/{id}/file`), and are deleted from disk when you delete them in the app.
+- Resume text and job descriptions are treated as untrusted data: they are wrapped so instructions inside them are
+  not followed, and model output is validated before use.
 - This is a **single-user local application with no login**. Do not expose it to the internet. Multi-user use would
   need authentication and per-user data isolation first.
 
@@ -226,7 +262,11 @@ PyPI and npm. From Phase 3, job discovery will make requests to configured, perm
 
 ## Known limitations
 
-- Only the foundation exists; there is no resume upload or job search yet.
+- There is no job search, matching or tailoring yet (Phases 3–5).
+- Scanned (image-only) PDFs need OCR first; CareerPilot doesn't do OCR.
+- Extraction quality depends on the model you run. Always review the draft: the evidence checks catch invented
+  skills, employers and numbers, but not every wording mistake.
+- Reading a resume is done in one request; if you close the tab while it runs, start it again.
 - Ollama settings come from `.env`; changing the model needs a backend restart.
 - The first request after Ollama starts can be slow while the model loads into memory.
 - Match scores (Phase 4) will show resume-to-job relevance, not the probability of being hired.
@@ -237,8 +277,8 @@ PyPI and npm. From Phase 3, job discovery will make requests to configured, perm
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 1 | Foundation: FastAPI, SQLite + Alembic, Ollama checks, settings, React app, tests, docs | **Done** |
-| 2 | Resume upload (PDF/DOCX), text extraction, structured profile, review and correction | Next |
-| 3 | Job discovery from at least one real, permitted source; normalisation; de-duplication; search and filters | Planned |
+| 2 | Resume upload (PDF/DOCX), text extraction, structured profile with evidence checks, review and correction | **Done** |
+| 3 | Job discovery from at least one real, permitted source; normalisation; de-duplication; search and filters | Next |
 | 4 | Job requirement analysis and deterministic, explainable match scoring | Planned |
 | 5 | Tailored resume generation with claim validation, versioning, comparison, DOCX download | Planned |
 | 6 | Cover-letter drafts with editing and DOCX download | Planned |

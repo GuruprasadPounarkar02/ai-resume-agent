@@ -5,6 +5,11 @@ import type {
   JobPreferences,
   OllamaStatus,
   OllamaTestResult,
+  ParseResult,
+  Profile,
+  ProfileData,
+  ResumeDetail,
+  ResumeSummary,
   SettingsOptions,
 } from "../types/api";
 
@@ -29,7 +34,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     response = await fetch(`${BASE}${path}`, {
       ...init,
-      headers: init?.body ? { "Content-Type": "application/json", ...init.headers } : init?.headers,
+      // JSON bodies are strings; FormData (file uploads) sets its own Content-Type.
+      headers:
+        typeof init?.body === "string" ? { "Content-Type": "application/json", ...init.headers } : init?.headers,
     });
   } catch {
     throw new ApiError(
@@ -61,6 +68,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(`Request failed (HTTP ${response.status}).`, response.status, "http_error");
   }
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 
@@ -75,4 +83,22 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ job_preferences }),
     }),
+
+  resumes: () => request<ResumeSummary[]>("/api/resumes"),
+  resume: (id: number) => request<ResumeDetail>(`/api/resumes/${id}`),
+  uploadResume: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<ResumeDetail>("/api/resumes/upload", { method: "POST", body: form });
+  },
+  parseResume: (id: number) => request<ParseResult>(`/api/resumes/${id}/parse`, { method: "POST" }),
+  makeMaster: (id: number) => request<ResumeSummary>(`/api/resumes/${id}/make-master`, { method: "POST" }),
+  deleteResume: (id: number) => request<void>(`/api/resumes/${id}`, { method: "DELETE" }),
+  resumeFileUrl: (id: number) => `${BASE}/api/resumes/${id}/file`,
+
+  profile: () => request<Profile>("/api/profile"),
+  saveProfile: (data: ProfileData) =>
+    request<Profile>("/api/profile", { method: "PUT", body: JSON.stringify({ data }) }),
+  replaceProfileFromResume: (id: number) =>
+    request<Profile>(`/api/profile/from-resume/${id}`, { method: "POST" }),
 };

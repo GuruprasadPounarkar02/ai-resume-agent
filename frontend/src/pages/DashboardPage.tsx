@@ -193,8 +193,8 @@ export function DashboardPage() {
       <section className="next">
         <h2>Next up</h2>
         <p>
-          Resume upload and parsing is the next part being built. Meanwhile, set the countries and roles you're
-          targeting in <Link to="/settings">Settings</Link> so job search can use them later.
+          Once all checks pass, upload your resume in <Link to="/profile">Resume profile</Link>. Then set the
+          countries and roles you're targeting in <Link to="/settings">Settings</Link> so job search can use them.
         </p>
       </section>
     </div>

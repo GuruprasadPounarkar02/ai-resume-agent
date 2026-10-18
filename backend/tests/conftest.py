@@ -22,8 +22,14 @@ def fake_ollama(
     chat_status: int = 200,
     down: bool = False,
     seen: list[dict] | None = None,
+    by_schema: dict | None = None,
 ) -> httpx.MockTransport:
-    """A stand-in for Ollama's HTTP API so tests never need a real model."""
+    """A stand-in for Ollama's HTTP API so tests never need a real model.
+
+    ``chat_replies`` are returned in order. With ``by_schema`` the reply is built from
+    that dict, keeping only the keys the requested JSON schema asks for — handy when
+    the app reads a resume one section at a time.
+    """
     replies = list(chat_replies or [])
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -40,7 +46,11 @@ def fake_ollama(
                 seen.append(body)
             if chat_status != 200:
                 return httpx.Response(chat_status, json={"error": "boom"})
-            content = replies.pop(0) if replies else ""
+            if by_schema is not None:
+                keys = body.get("format", {}).get("properties", {})
+                content = json.dumps({k: v for k, v in by_schema.items() if k in keys})
+            else:
+                content = replies.pop(0) if replies else ""
             return httpx.Response(
                 200, json={"message": {"role": "assistant", "content": content}, "done": True}
             )

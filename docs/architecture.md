@@ -66,9 +66,46 @@ Current tables:
 | Table | Purpose |
 | --- | --- |
 | `app_settings` | Key/value store for user-editable settings (job preferences) |
+| `resumes` | One row per upload: display name, random stored file name, type, size, SHA-256 (duplicate check), extracted text, parse status, the extraction result and which resume is the master |
+| `candidate_profiles` | The single reviewed profile (`draft` or `confirmed`), stored as a validated JSON document, linked to the resume it came from |
 
-The fuller schema (candidate profile, resumes, jobs, matches, resume versions, cover letters, applications) is added
-phase by phase alongside the features that use it.
+Jobs, matches, resume versions, cover letters and applications are added in later phases alongside the features that
+use them.
+
+## Resume pipeline (Phase 2)
+
+```
+upload ──► size limit ──► content sniffing (%PDF / DOCX zip with word/document.xml; .doc rejected;
+                          extension must match contents) ──► SHA-256 duplicate check
+       ──► text extraction (PyMuPDF / python-docx incl. header, tables, text boxes)
+       ──► "no selectable text" check (scanned PDFs are rejected with an OCR message)
+       ──► file written once to data/uploads/<random>.pdf|docx (0600), row in `resumes`
+
+read   ──► split_sections  headings → Header / Summary / Education / Experience / Projects / Skills / …
+       ──► basic_extract   rules only (resume_sections.py): contact details, name and location from the header,
+                           summary paragraph (unwrapped, de-hyphenated), "Label: a, b, c" skills, technologies
+                           lines, certifications, curated skill keywords
+       ──► per section     the model reads Education, Experience and Projects one at a time (section text only,
+                           wrapped bullets rejoined, wrapped as untrusted data, small JSON schema, Pydantic
+                           validation, one retry). Stops early if Ollama is unreachable or times out.
+                           Resumes without recognisable headings fall back to one whole-resume call.
+       ──► reconcile       model entries are kept and completed from layout rules (entries starting with a
+                           date-range line): missed entries added, empty fields filled, bullets taken verbatim
+                           from the resume. Spoken languages and achievements not present in the text are dropped.
+       ──► merge           model's name/location kept only if they appear in the text
+       ──► annotate        every skill / employer / institution / project / certification looked up in the text;
+                           records verified, evidence line, section (Experience > Projects > Skills > …) and
+                           warnings; highlights with numbers absent from the resume are flagged
+       ──► stored on the resume; becomes the profile draft if this is the master resume and the profile
+           isn't confirmed yet
+```
+
+If the model step fails (Ollama off, timeout, malformed output), the rule-based part is still saved and the resume
+is marked `partial` with the reason.
+
+When the user saves the profile, `annotate` runs again against the source resume, so evidence shown in the UI is
+always computed by the server. Skills the user adds or explicitly keeps are marked `user_confirmed` and are never
+presented as coming from the resume.
 
 ## Frontend
 

@@ -41,8 +41,14 @@ class Settings(BaseSettings):
     ollama_model: str = ""
     ollama_timeout_seconds: float = 120.0
     ollama_health_timeout_seconds: float = 3.0
+    # Resume extraction generates a lot of JSON; give it more time than a quick prompt.
+    ollama_extraction_timeout_seconds: float = 600.0
+    # Context window (tokens) requested from Ollama. Must fit the resume plus the reply.
+    ollama_num_ctx: int = 8192
 
     max_upload_size_mb: int = 10
+    # Longest resume text (characters) sent to the model; the rest is still stored.
+    max_resume_chars_for_llm: int = 16000
 
     frontend_url: str = "http://localhost:5173"
 
@@ -58,14 +64,28 @@ class Settings(BaseSettings):
 
     @field_validator("ollama_model", mode="after")
     @classmethod
-    def _strip_model(cls, value: str) -> str:
-        return value.strip()
+    def _check_model(cls, value: str) -> str:
+        value = value.strip()
+        if any(ch.isspace() for ch in value):
+            raise ValueError(
+                f"OLLAMA_MODEL must be a single model name such as 'qwen2.5:7b', but it is {value!r}. "
+                "Fix the OLLAMA_MODEL line in backend/.env (something else may have been pasted onto it)."
+            )
+        return value
 
     @property
     def resolved_database_url(self) -> str:
         if self.database_url:
             return self.database_url
         return f"sqlite:///{(self.data_dir / 'careerpilot.db').as_posix()}"
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.max_upload_size_mb * 1024 * 1024
+
+    @property
+    def uploads_dir(self) -> Path:
+        return self.data_dir / "uploads"
 
     @property
     def is_sqlite(self) -> bool:

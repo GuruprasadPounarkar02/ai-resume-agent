@@ -19,7 +19,11 @@ unavailable — it shows an error instead.
 ## Storage
 
 - Everything private lives in `backend/data/` (configurable with `DATA_DIR`). This folder is outside the frontend and
-  is never served as static files; documents will only be available through explicit API endpoints.
+  is never served as static files; documents are only available through explicit API endpoints.
+- Uploaded resumes are saved under random file names (the name you uploaded is only shown in the app), with
+  permissions that let only your user account read them. They are never modified. Deleting a resume in the app
+  deletes the file from disk.
+- The text extracted from your resume and the structured profile are stored in the local SQLite database.
 - `backend/data/`, `.env` files, databases, logs and build output are listed in `.gitignore`, so they are not
   committed by accident.
 - To remove all local data, stop the backend and delete `backend/data/`.
