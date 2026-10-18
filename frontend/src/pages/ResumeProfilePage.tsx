@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { FileDrop } from "../components/FileDrop";
 import { ProfileEditor } from "../components/ProfileEditor";
 import { toApiError, useApi } from "../hooks/useApi";
+import { useElapsed } from "../hooks/useElapsed";
 import { api, type ApiError } from "../services/api";
-import type { ParseResult, Profile, ResumeSummary } from "../types/api";
+import type { NewerReading, ParseResult, Profile, ResumeSummary } from "../types/api";
 import { formatBytes, formatDate, formatDuration } from "../utils/format";
 
 type Notice =
@@ -28,6 +29,7 @@ export function ResumeProfilePage() {
   const [uploading, setUploading] = useState(false);
   const [parsingId, setParsingId] = useState<number | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [hideNewer, setHideNewer] = useState<string | null>(null);
 
   useEffect(() => {
     if (profileState.data) setProfile(profileState.data);
@@ -51,7 +53,13 @@ export function ResumeProfilePage() {
     try {
       const result: ParseResult = await api.parseResume(resume.id);
       resumes.reload();
-      if (result.profile_updated) await refreshProfile();
+      if (result.profile_updated) {
+        await refreshProfile();
+      } else {
+        // Only refresh the "newer reading" notice; unsaved edits in the editor are kept.
+        const fresh = await api.profile();
+        setProfile((p) => (p ? { ...p, newer_reading: fresh.newer_reading } : fresh));
+      }
       const r = result.resume;
       if (r.parse_status === "partial") {
         setNotice({
@@ -163,6 +171,15 @@ export function ResumeProfilePage() {
       </header>
 
       {notice && <NoticeBanner notice={notice} onReplace={replaceProfile} onDismiss={() => setNotice(null)} />}
+      {profile?.newer_reading &&
+        !(notice?.kind === "warn" && notice.replaceFrom !== undefined) &&
+        hideNewer !== profile.newer_reading.parsed_at && (
+          <NewerReadingBanner
+            reading={profile.newer_reading}
+            onUse={() => replaceProfile(profile.newer_reading!.resume_id)}
+            onDismiss={() => setHideNewer(profile.newer_reading!.parsed_at)}
+          />
+        )}
 
       <section className="resumes" aria-labelledby="resumes-heading">
         <h2 id="resumes-heading" className="section-title">
@@ -239,6 +256,38 @@ export function ResumeProfilePage() {
 }
 
 // ---------------------------------------------------------------------------- pieces
+
+function NewerReadingBanner({
+  reading,
+  onUse,
+  onDismiss,
+}: {
+  reading: NewerReading;
+  onUse: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div className="notice notice--warn" role="status">
+      <p className="notice__message">
+        {reading.reason === "reread"
+          ? `There is a newer reading of your master resume “${reading.resume_filename}” (${formatDate(reading.parsed_at)}).`
+          : `Your master resume is now “${reading.resume_filename}”, but your profile was built from a different file.`}
+      </p>
+      <p className="notice__hint">
+        Your profile doesn't include it yet. Using it replaces the profile below with a new draft to review; your
+        current edits are replaced.
+      </p>
+      <div className="notice__actions">
+        <button type="button" className="button" onClick={onUse}>
+          Use the newer reading
+        </button>
+        <button type="button" className="button button--quiet" onClick={onDismiss}>
+          Keep my current profile
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function NoticeBanner({
   notice,
@@ -390,19 +439,4 @@ function ResumeCard({
       </details>
     </article>
   );
-}
-
-function useElapsed(running: boolean): number {
-  const [seconds, setSeconds] = useState(0);
-  const started = useRef(0);
-  useEffect(() => {
-    if (!running) {
-      setSeconds(0);
-      return;
-    }
-    started.current = Date.now();
-    const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - started.current) / 1000)), 1000);
-    return () => window.clearInterval(timer);
-  }, [running]);
-  return seconds;
 }

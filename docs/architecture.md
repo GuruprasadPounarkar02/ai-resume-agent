@@ -8,7 +8,8 @@ a SQLite database, and a language model served by Ollama.
 ```
 Browser ──/api──► Vite dev server ──proxy──► FastAPI (127.0.0.1:8000) ──► SQLite (backend/data)
                                                      │
-                                                     └──► Ollama (localhost:11434)
+                                                     ├──► Ollama (localhost:11434)
+                                                     └──► job source APIs (HTTPS, on demand)
 ```
 
 In development Vite proxies `/api/*`, so the browser only ever talks to one origin. CORS is still configured for
@@ -24,8 +25,8 @@ In development Vite proxies `/api/*`, so the browser only ever talks to one orig
 | `models/` | SQLAlchemy tables | One file per entity; registered in `models/__init__.py` for Alembic |
 | `schemas/` | Pydantic models | Shared by API and services; validate AI output too |
 
-`main.create_app(settings, llm_service)` builds the app. Tests call it with a temporary data directory and a fake Ollama
-transport, so every test gets an isolated database and no network access.
+`main.create_app(settings, llm_service, job_transport)` builds the app. Tests call it with a temporary data directory,
+a fake Ollama transport and a fake job-site transport, so every test gets an isolated database and no network access.
 
 ## The LLM service
 
@@ -68,9 +69,12 @@ Current tables:
 | `app_settings` | Key/value store for user-editable settings (job preferences) |
 | `resumes` | One row per upload: display name, random stored file name, type, size, SHA-256 (duplicate check), extracted text, parse status, the extraction result and which resume is the master |
 | `candidate_profiles` | The single reviewed profile (`draft` or `confirmed`), stored as a validated JSON document, linked to the resume it came from |
+| `jobs` | One row per listing per source (`source` + `source_job_id` unique): normalised fields, plain-text description, quoted visa mentions, links, posted / first seen / last seen / last checked dates, status, `dedup_key`, `duplicate_of_id`, and the user's state (new, shortlisted, dismissed) |
+| `job_search_runs` | One row per source per search: status, message, queries, counts |
+| `job_source_requests` | Every request made to a source, used for rate limits (minimum interval per query, daily cap per source) |
 
-Jobs, matches, resume versions, cover letters and applications are added in later phases alongside the features that
-use them.
+Matches, resume versions, cover letters and applications are added in later phases alongside the features that use
+them.
 
 ## Resume pipeline (Phase 2)
 
@@ -106,6 +110,28 @@ is marked `partial` with the reason.
 When the user saves the profile, `annotate` runs again against the source resume, so evidence shown in the UI is
 always computed by the server. Skills the user adds or explicitly keeps are marked `user_confirmed` and are never
 presented as coming from the resume.
+
+## Job discovery (Phase 3)
+
+```
+Search now ──► plan        per source, from your preferences: roles × countries (Adzuna), roles (Reed, UK only),
+                           your company boards (Greenhouse, Lever), newest listings (Remotive, Arbeitnow)
+           ──► rate limit  skip a query asked within the source's interval (results are already stored);
+                           never exceed the daily cap; failed requests don't count as fresh
+           ──► fetch       all queries in parallel (6 workers), each with its own HTTP client; errors are
+                           caught per query and reported, never raised
+           ──► normalise   job_normalizer.py: HTML → text, title clean-up, level + reason, country,
+                           work mode, remote region, salary text, quoted visa sentences, dedup key
+           ──► filter      title must match your roles/keywords; senior roles left out if asked
+           ──► store       upsert by (source, source_job_id); a new job whose dedup key matches another
+                           source's job becomes its duplicate; full descriptions are never replaced by
+                           search-result extracts
+           ──► close       jobs missing from a complete company-board listing are marked closed
+           ──► summary     one job_search_runs row per source
+```
+
+Adapters (`services/job_sources/*.py`) contain only HTTP and field mapping and never touch the database. See
+[job_sources.md](job_sources.md) for each source's API, terms and limits.
 
 ## Frontend
 

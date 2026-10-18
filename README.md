@@ -5,10 +5,10 @@ graduate and junior roles, explains how well you match each one, and drafts trut
 for you to review. All AI runs on your own computer through [Ollama](https://ollama.com) — no OpenAI, Anthropic or other
 paid AI API is used.
 
-> **Status: Phases 1–2 are complete.** The foundation (backend, database, local-AI checks, settings, web interface)
-> and resume management (upload, text extraction, AI profile extraction with evidence checks, review and correction)
-> run and are tested. Job discovery, matching, tailoring, cover letters and application tracking are not built yet —
-> see [Roadmap](#roadmap).
+> **Status: Phases 1–3 are complete.** The foundation (backend, database, local-AI checks, settings, web interface),
+> resume management (upload, text extraction, AI profile extraction with evidence checks, review and correction) and
+> job discovery (six real job sources, normalisation, de-duplication, filters, freshness checks) run and are tested.
+> Matching, tailoring, cover letters and application tracking are not built yet — see [Roadmap](#roadmap).
 
 ## The problem
 
@@ -38,15 +38,33 @@ the repetitive parts while keeping you in control: it never invents experience, 
 
   Every upload is kept as a separate version; the original file is stored once and never modified. Scanned PDFs,
   password-protected files, damaged files, legacy `.doc` files and duplicates are rejected with a clear reason.
+- **Jobs** — one **Search now** button asks six real job sources for listings that fit your preferences:
+  Adzuna and Reed (free API keys), company careers pages on Greenhouse and Lever (you pick the companies),
+  Remotive and Arbeitnow (no key). Each source is separate, so one failing never stops the others, and the search
+  summary shows what each source returned or why it was skipped. CareerPilot respects every source's usage limits
+  and reuses recent results instead of asking again too soon. Listings are cleaned up with plain rules — no AI:
+  - titles that don't match your target roles are dropped, and senior/lead/manager roles can be left out;
+  - each job gets a level (internship, graduate, junior, …) with the reason shown, a country and a work mode only
+    when the listing states them, and any sentences about visas or sponsorship **quoted** rather than guessed;
+  - the same job found on two sites is shown once, with “also on …”;
+  - each job shows when it was posted, first found and last seen, and Greenhouse, Lever and Reed jobs can be
+    checked to see whether they are still open. Jobs that disappear from a company's careers page are marked closed.
+
+  Filter by your countries, level, work mode, source and posting date; shortlist or dismiss jobs (with undo); open a
+  job to read the full description; and **Apply** on the original site. CareerPilot never applies for you. Details:
+  [docs/job_sources.md](docs/job_sources.md).
 - **Settings** — choose target countries, role levels (graduate, fresher, junior, entry-level, internship), job titles,
-  work modes, keywords and a minimum match score. Saved in the local database.
+  work modes, keywords and a minimum match score; turn job sources on or off, see whether their keys are set and how
+  many requests were used today, and add the companies whose Greenhouse or Lever careers pages to search. Saved in
+  the local database (API keys stay in `backend/.env`).
 - **Local LLM service** — one module (`backend/app/services/llm_service.py`) handles all model calls: availability
   checks, timeouts, JSON-schema structured output, Pydantic validation, one automatic retry on malformed output, and
   safe wrapping of untrusted text (resumes, job descriptions) to resist prompt injection. It never logs prompt
   contents.
 - **Consistent, safe errors** — every API error has the same shape with a user-friendly message and hint; stack traces
   and submitted values are never sent to the browser.
-- **Tests** — 121 backend tests and 24 frontend tests, none of which need a real model or internet access.
+- **Tests** — 180 backend tests and 37 frontend tests, none of which need a real model or internet access. Job
+  sources are tested against recorded-shape fixture responses.
 
 ## Architecture
 
@@ -55,16 +73,19 @@ the repetitive parts while keeping you in control: it never invents experience, 
         │  /api/*  (proxied by Vite in development)
         ▼
  FastAPI backend (:8000, bound to 127.0.0.1)
-   ├── api/            HTTP routes (health, settings, resumes, profile)
+   ├── api/            HTTP routes (health, settings, resumes, profile, jobs)
    ├── services/       business logic (llm_service is the only code that talks to the model;
-   │                   resume_parser reads PDF/DOCX; profile_extractor builds and checks the profile)
+   │                   resume_parser reads PDF/DOCX; profile_extractor builds and checks the profile;
+   │                   job_sources/ talks to job sites; job_normalizer cleans listings;
+   │                   job_search_service plans, rate-limits, stores and de-duplicates)
    ├── repositories/   database access
    ├── models/         SQLAlchemy tables      ──►  SQLite file in backend/data/  (migrated by Alembic)
    │                                         ──►  original uploads in backend/data/uploads/
    └── errors.py       user-safe error responses
         │
-        ▼  HTTP, local only
- Ollama (:11434) running a model you chose, e.g. llama3.2:3b
+        ├──► Ollama (:11434, local only) running a model you chose, e.g. llama3.2:3b
+        └──► Job source APIs over HTTPS (Adzuna, Reed, Greenhouse, Lever, Remotive, Arbeitnow)
+             only when you click "Search now" or "Check if still open"
 ```
 
 More detail: [docs/architecture.md](docs/architecture.md). Privacy model: [docs/privacy.md](docs/privacy.md).
@@ -89,13 +110,14 @@ backend/
     config.py            settings from environment / backend/.env
     database.py          engine, sessions, migrations, DB health
     errors.py            error shape and handlers
-    api/                 health.py, settings.py, resumes.py, profiles.py, deps.py
-    models/              app_setting.py, resume.py, candidate.py
-    repositories/        settings, resume and candidate data access
-    schemas/             settings.py, resume.py, candidate.py (Pydantic models)
+    api/                 health.py, settings.py, resumes.py, profiles.py, jobs.py, deps.py
+    models/              app_setting.py, resume.py, candidate.py, job.py
+    repositories/        settings, resume, candidate and job data access
+    schemas/             settings.py, resume.py, candidate.py, job.py (Pydantic models)
     services/            llm_service.py, resume_parser.py, resume_sections.py (rule-based reading),
-                         profile_extractor.py, resume_service.py
-    utils/               security.py (upload checks, safe storage), text_processing.py
+                         profile_extractor.py, resume_service.py,
+                         job_sources/ (one adapter per site), job_normalizer.py, job_search_service.py
+    utils/               security.py (upload checks, safe storage), text_processing.py, timeutil.py
   alembic/               migrations
   tests/                 pytest suite (Ollama is faked)
   requirements.txt       runtime dependencies
@@ -103,13 +125,13 @@ backend/
   .env.example
 frontend/
   src/
-    pages/               DashboardPage, ResumeProfilePage, SettingsPage (+ tests)
-    components/          FileDrop, ProfileEditor, SkillsEditor, EvidenceNote, StatusMark, TagInput, …
+    pages/               DashboardPage, ResumeProfilePage, JobsPage, JobDetailPage, SettingsPage (+ tests)
+    components/          FileDrop, ProfileEditor, SkillsEditor, JobCard, SearchSummary, JobSourcesPanel, …
     services/api.ts      typed API client
     hooks/useApi.ts      loading / error / reload state
     layouts/AppLayout.tsx
     types/api.ts
-docs/                    architecture.md, privacy.md, setup.md
+docs/                    architecture.md, privacy.md, setup.md, job_sources.md
 ```
 
 ## Prerequisites
@@ -216,13 +238,16 @@ need.
 | `MAX_UPLOAD_SIZE_MB` | `10` | Resume upload limit |
 | `MAX_RESUME_CHARS_FOR_LLM` | `16000` | Longest resume text sent to the model (the full text is still stored) |
 | `FRONTEND_URL` | `http://localhost:5173` | Allowed browser origin (CORS) |
+| `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | *(empty)* | Free Adzuna API key; Adzuna is skipped without it |
+| `REED_API_KEY` | *(empty)* | Free Reed API key (UK jobs); Reed is skipped without it |
+| `JOB_HTTP_TIMEOUT_SECONDS` | `20` | How long to wait for a job source to answer |
 
 ## Running tests and checks
 
 ```bash
 # backend (with the virtual environment active)
 cd backend
-pytest                 # 121 tests; the real-Ollama test is skipped
+pytest                 # 180 tests; the real-Ollama test is skipped
 ruff check .
 ruff format --check .
 
@@ -231,7 +256,7 @@ RUN_OLLAMA_TESTS=1 pytest -m ollama          # PowerShell: $env:RUN_OLLAMA_TESTS
 
 # frontend
 cd frontend
-npm test               # 24 tests
+npm test               # 37 tests
 npm run typecheck
 npm run build
 ```
@@ -256,13 +281,23 @@ To run them by hand: `cd backend && alembic upgrade head`. To add one after chan
 - This is a **single-user local application with no login**. Do not expose it to the internet. Multi-user use would
   need authentication and per-user data isolation first.
 
-Which parts contact the internet: today, nothing at runtime except `localhost` (Ollama). Installing dependencies uses
-PyPI and npm. From Phase 3, job discovery will make requests to configured, permitted job sources only. See
-[docs/privacy.md](docs/privacy.md).
+- Job-source API keys live only in `backend/.env`: never in the database, the browser or the logs.
+
+Which parts contact the internet: only job discovery, and only when you click **Search now** or **Check if still
+open**. It sends your target roles (and, for Adzuna, countries) to the sources you have turned on — never your
+resume or profile. Everything else at runtime stays on `localhost`. Installing dependencies uses PyPI and npm. See
+[docs/privacy.md](docs/privacy.md) and [docs/job_sources.md](docs/job_sources.md).
 
 ## Known limitations
 
-- There is no job search, matching or tailoring yet (Phases 3–5).
+- There is no matching or tailoring yet (Phases 4–5). Jobs are filtered by title and level, not yet scored
+  against your resume.
+- Job coverage depends on the sources: without Adzuna and Reed keys, UK and India coverage comes mainly from the
+  company boards you add. LinkedIn, Indeed and Glassdoor are not used because they don't allow it.
+- Adzuna and Reed search results include only a description extract; open the listing (or, for Reed, use
+  **Check if still open**) for the full text.
+- Level, country and work mode come from what each listing states. Many listings don't state them, and the rules
+  can misread unusual titles; the reason for each level is shown so you can judge.
 - Scanned (image-only) PDFs need OCR first; CareerPilot doesn't do OCR.
 - Extraction quality depends on the model you run. Always review the draft: the evidence checks catch invented
   skills, employers and numbers, but not every wording mistake.
@@ -278,8 +313,8 @@ PyPI and npm. From Phase 3, job discovery will make requests to configured, perm
 | --- | --- | --- |
 | 1 | Foundation: FastAPI, SQLite + Alembic, Ollama checks, settings, React app, tests, docs | **Done** |
 | 2 | Resume upload (PDF/DOCX), text extraction, structured profile with evidence checks, review and correction | **Done** |
-| 3 | Job discovery from at least one real, permitted source; normalisation; de-duplication; search and filters | Next |
-| 4 | Job requirement analysis and deterministic, explainable match scoring | Planned |
+| 3 | Job discovery from six real, permitted sources; normalisation; de-duplication; search, filters, freshness | **Done** |
+| 4 | Job requirement analysis and deterministic, explainable match scoring | Next |
 | 5 | Tailored resume generation with claim validation, versioning, comparison, DOCX download | Planned |
 | 6 | Cover-letter drafts with editing and DOCX download | Planned |
 | 7 | Application tracker and dashboard statistics | Planned |

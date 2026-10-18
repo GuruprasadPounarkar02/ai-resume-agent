@@ -185,6 +185,13 @@ export interface ProfileData {
   languages: Language[];
 }
 
+export interface NewerReading {
+  resume_id: number;
+  resume_filename: string;
+  parsed_at: string;
+  reason: "reread" | "different_master";
+}
+
 export interface Profile {
   exists: boolean;
   status: "none" | "draft" | "confirmed";
@@ -193,4 +200,163 @@ export interface Profile {
   data: ProfileData;
   updated_at: string | null;
   unverified_skill_count: number;
+  newer_reading?: NewerReading | null;
+}
+
+// ---------------------------------------------------------------- jobs
+
+export type UserState = "new" | "shortlisted" | "dismissed";
+export type ExperienceLevel = "internship" | "graduate" | "entry_level" | "junior" | "mid" | "senior" | "unknown";
+export type RunStatus = "ok" | "partial" | "error" | "skipped" | "not_configured" | "disabled";
+
+export interface JobSource {
+  id: string;
+  name: string;
+  description: string;
+  homepage: string;
+  terms_url: string;
+  attribution: string;
+  coverage: string;
+  requires_key: boolean;
+  key_env_vars: string[];
+  key_configured: boolean;
+  enabled: boolean;
+  can_check_single_job: boolean;
+  daily_cap: number;
+  min_interval_minutes: number;
+  requests_last_24h: number;
+  last_request_at: string | null;
+}
+
+export interface JobSources {
+  sources: JobSource[];
+  greenhouse_boards: string[];
+  lever_sites: string[];
+}
+
+export interface JobSourceSettings {
+  enabled: Record<string, boolean>;
+  greenhouse_boards: string[];
+  lever_sites: string[];
+}
+
+export interface DuplicateListing {
+  id: number;
+  source: string;
+  source_name: string;
+  source_url: string;
+}
+
+export interface Job {
+  id: number;
+  source: string;
+  source_name: string;
+  attribution: string;
+  title: string;
+  company: string;
+  location: string;
+  country: string;
+  work_mode: "" | "remote" | "hybrid" | "onsite";
+  remote_scope: string;
+  employment_type: string;
+  experience_level: ExperienceLevel;
+  level_reason: string;
+  years_required: number | null;
+  salary_text: string;
+  posted_at: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  last_checked_at: string | null;
+  closing_date: string | null;
+  status: "active" | "closed" | "unknown";
+  status_note: string;
+  apply_url: string;
+  source_url: string;
+  user_state: UserState;
+  description_preview: string;
+  has_visa_mention: boolean;
+  also_listed_on: DuplicateListing[];
+}
+
+export interface JobDetail extends Job {
+  description: string;
+  description_is_snippet: boolean;
+  tags: string[];
+  visa_mentions: string[];
+  salary_min: number | null;
+  salary_max: number | null;
+  salary_currency: string;
+  salary_is_estimate: boolean;
+  source_updated_at: string | null;
+  source_board: string;
+  can_check: boolean;
+  duplicate_of_id: number | null;
+}
+
+export interface JobFacets {
+  countries: Record<string, number>;
+  sources: Record<string, number>;
+  levels: Record<string, number>;
+  work_modes: Record<string, number>;
+}
+
+export interface JobList {
+  items: Job[];
+  total: number;
+  limit: number;
+  offset: number;
+  facets: JobFacets;
+}
+
+export interface JobListParams {
+  q?: string;
+  country?: string | string[];
+  level?: string;
+  work_mode?: string;
+  source?: string;
+  state?: "active" | "new" | "shortlisted" | "dismissed" | "all";
+  include_closed?: boolean;
+  posted_within_days?: number;
+  found_since_run?: string;
+  sort?: "posted" | "found";
+  limit?: number;
+  offset?: number;
+}
+
+export interface SourceRun {
+  source: string;
+  source_name: string;
+  status: RunStatus;
+  message: string;
+  notes: string[];
+  queries: string[];
+  requests_made: number;
+  fetched_count: number;
+  kept_count: number;
+  new_count: number;
+  updated_count: number;
+  closed_count: number;
+}
+
+export interface SearchResult {
+  run_id: string;
+  started_at: string;
+  finished_at: string;
+  roles: string[];
+  countries: string[];
+  sources: SourceRun[];
+  total_new: number;
+  total_kept: number;
+}
+
+export interface JobSearchRequest {
+  sources?: string[];
+  exclude_senior?: boolean;
+  title_filter?: boolean;
+}
+
+export interface JobCheck {
+  result: "open" | "closed" | "not_supported" | "error";
+  message: string;
+  job: JobDetail;
 }

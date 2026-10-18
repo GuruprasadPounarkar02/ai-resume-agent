@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ChipToggleGroup } from "../components/ChipToggleGroup";
 import { ErrorNotice } from "../components/ErrorNotice";
+import { JobSourcesPanel } from "../components/JobSourcesPanel";
 import { TagInput } from "../components/TagInput";
 import { toApiError, useApi } from "../hooks/useApi";
 import { api, type ApiError } from "../services/api";
@@ -65,7 +66,7 @@ export function SettingsPage() {
     <div className="page">
       <header className="page__header">
         <h1>Settings</h1>
-        <p className="lede">Choose what CareerPilot searches for, and check which local model it uses.</p>
+        <p className="lede">Choose what CareerPilot searches for, where it looks, and which local model it uses.</p>
       </header>
 
       <div className="settings-grid">
@@ -193,6 +194,8 @@ export function SettingsPage() {
             </form>
           )}
         </section>
+
+        <JobSourcesPanel />
       </div>
     </div>
   );

@@ -10,7 +10,7 @@ CareerPilot processes personal documents, so it is designed to keep them on your
 | Resume parsing, scoring, document generation | Backend on your computer | None |
 | Storage (database, uploads, generated files) | `backend/data/` on your disk | None |
 | Fonts and frontend assets | Bundled with the app | None (no Google Fonts or CDNs) |
-| Job discovery (Phase 3, not built yet) | Backend | Requests to the job sources you enable |
+| Job discovery | Backend | HTTPS requests to the job sources you enable, only when you search or check a job |
 | Installing dependencies | Your terminal | PyPI and npm |
 
 The application never calls OpenAI, Anthropic or any other cloud AI API, and it never switches to one if Ollama is
@@ -28,9 +28,22 @@ unavailable — it shows an error instead.
   committed by accident.
 - To remove all local data, stop the backend and delete `backend/data/`.
 
+## Job sources
+
+When you click **Search now**, the backend sends requests straight from your computer to the job sources you have
+turned on (see [job_sources.md](job_sources.md)). Those requests contain your target job titles and, for Adzuna,
+the country codes you chose, plus a user agent naming CareerPilot. They never contain your resume, profile, name or
+contact details. **Check if still open** sends the job's ID to the source it came from. Nothing else contacts the
+internet.
+
+Adzuna and Reed keys are read from `backend/.env`. They are not stored in the database, not included in any API
+response, and not logged: CareerPilot silences httpx's request logging because Adzuna's key is part of the request
+address. Job listings you retrieve are stored in your local database together with when they were found.
+
 ## Logging
 
-Logs contain operational metadata only: model name, request timing, status codes and error codes. They do not contain
+Logs contain operational metadata only: model name, request timing, status codes, error codes, and for job searches
+the source name and number of results. They do not contain
 resume text, prompts, model replies or submitted form values. Validation errors returned to the browser list field
 names, not the values entered.
 

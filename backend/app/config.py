@@ -52,6 +52,13 @@ class Settings(BaseSettings):
 
     frontend_url: str = "http://localhost:5173"
 
+    # Job sources. Keys are optional; a source without its key is shown as "not configured".
+    # They are read from backend/.env only and never stored in the database or sent to the browser.
+    adzuna_app_id: str = ""
+    adzuna_app_key: str = ""
+    reed_api_key: str = ""
+    job_http_timeout_seconds: float = 20.0
+
     @field_validator("data_dir", mode="after")
     @classmethod
     def _resolve_data_dir(cls, value: Path) -> Path:

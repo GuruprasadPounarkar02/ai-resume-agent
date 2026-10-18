@@ -120,7 +120,9 @@ npm install
 npm run dev
 ```
 
-Database changes are applied automatically when the backend starts. Your `backend/.env` and `backend/data/` are
+Database changes are applied automatically when the backend starts. If a new version adds settings to
+`backend/.env.example` (for example the optional job-source keys in Phase 3), copy the lines you want into your
+own `backend/.env`. Your `backend/.env` and `backend/data/` are
 not part of the download, so keep them when you copy new files in.
 
 ## Troubleshooting
@@ -138,4 +140,8 @@ not part of the download, so keep them when you copy new files in.
 | Reading a resume times out | Use a smaller model, or raise `OLLAMA_EXTRACTION_TIMEOUT_SECONDS` in `backend/.env` and restart the backend. |
 | Profile draft is thin or misses sections | Try a larger general-purpose model. Coding models are weaker at reading prose. |
 | `pip install` fails building `lxml` or `PyMuPDF` | Your Python is newer than the published packages. Install Python 3.13, recreate `.venv` with `python3.13 -m venv .venv`, and install again. |
+| A job source says "refused the request (HTTP 401)" | The key in `backend/.env` is wrong or not yet active. Copy it again from the provider's site and restart the backend. |
+| "Greenhouse has no board called …" | Check the company name in **Settings → Job sources**: open the company's careers page and copy the part after `greenhouse.io/`. |
+| A source shows "Showing results fetched at …" | It was asked recently, so CareerPilot reused the stored results to respect the source's limits. Remotive is asked at most every 6 hours. |
+| No jobs appear after a search | Check the search summary: sources may need keys, or your roles may be too narrow. Try "All countries" in the filter, or add roles and company boards in Settings. |
 | Start again with an empty database | Stop the backend and delete `backend/data/careerpilot.db`. It is recreated on next start. |

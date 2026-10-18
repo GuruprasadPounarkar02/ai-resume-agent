@@ -19,7 +19,7 @@ from app.config import Settings
 from app.errors import AppError
 from app.models import CandidateProfile, Resume
 from app.repositories import candidate_repository, resume_repository
-from app.schemas.candidate import CandidateProfileData, ProfileOut
+from app.schemas.candidate import CandidateProfileData, NewerReading, ProfileOut
 from app.schemas.resume import ParseResult, ResumeDetail, ResumeSummary
 from app.services import profile_extractor
 from app.services.llm_service import LLMService
@@ -32,6 +32,7 @@ from app.utils.security import (
     safe_display_filename,
     write_private_file,
 )
+from app.utils.timeutil import as_utc
 
 logger = logging.getLogger("careerpilot.resume")
 
@@ -206,6 +207,29 @@ def profile_out(db: Session) -> ProfileOut:
         )
     data = CandidateProfileData.model_validate(profile.data)
     source = resume_repository.get(db, profile.source_resume_id) if profile.source_resume_id else None
+    master = resume_repository.get_master(db)
+    newer: NewerReading | None = None
+    if (
+        master is not None
+        and master.parsed_profile
+        and master.parsed_at
+        and master.parsed_profile != profile.data
+    ):
+        parsed_at = as_utc(master.parsed_at)
+        updated_at = as_utc(profile.updated_at)
+        if source is None or source.id != master.id:
+            reason = "different_master"
+        elif parsed_at and updated_at and parsed_at > updated_at:
+            reason = "reread"
+        else:
+            reason = None
+        if reason:
+            newer = NewerReading(
+                resume_id=master.id,
+                resume_filename=master.original_filename,
+                parsed_at=parsed_at,  # type: ignore[arg-type]
+                reason=reason,  # type: ignore[arg-type]
+            )
     return ProfileOut(
         exists=True,
         status=profile.status,  # type: ignore[arg-type]
@@ -214,6 +238,7 @@ def profile_out(db: Session) -> ProfileOut:
         data=data,
         updated_at=profile.updated_at,
         unverified_skill_count=sum(1 for s in data.skills if not s.verified and not s.user_confirmed),
+        newer_reading=newer,
     )
 
 

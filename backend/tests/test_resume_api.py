@@ -174,6 +174,35 @@ def test_confirmed_profile_is_not_overwritten_by_reparse(client_factory):
     assert client.get("/api/profile").json()["data"]["headline"] == "My own headline"
 
 
+def test_profile_flags_a_newer_reading_of_the_master_resume(client_factory):
+    client = ready_client(client_factory)
+    rid = upload(client, make_pdf()).json()["id"]
+    client.post(f"/api/resumes/{rid}/parse")
+    assert client.get("/api/profile").json()["newer_reading"] is None  # the draft is the reading
+
+    data = client.get("/api/profile").json()["data"]
+    data["headline"] = "My own headline"
+    client.put("/api/profile", json={"data": data}).raise_for_status()
+    assert client.get("/api/profile").json()["newer_reading"] is None  # saved after the reading
+
+    client.post(f"/api/resumes/{rid}/parse")
+    newer = client.get("/api/profile").json()["newer_reading"]
+    assert newer["resume_id"] == rid and newer["reason"] == "reread"
+
+    client.post(f"/api/profile/from-resume/{rid}").raise_for_status()
+    assert client.get("/api/profile").json()["newer_reading"] is None
+
+    # A different master resume with its own reading is also offered (once the profile is confirmed;
+    # a draft simply follows the master).
+    data = client.get("/api/profile").json()["data"]
+    client.put("/api/profile", json={"data": data}).raise_for_status()
+    second = upload(client, make_docx(), "v2.docx").json()["id"]
+    client.post(f"/api/resumes/{second}/make-master").raise_for_status()
+    client.post(f"/api/resumes/{second}/parse")
+    newer = client.get("/api/profile").json()["newer_reading"]
+    assert newer["resume_id"] == second and newer["reason"] == "different_master"
+
+
 def test_non_master_parse_does_not_touch_profile(client_factory):
     client = ready_client(client_factory)
     first = upload(client, make_pdf()).json()["id"]

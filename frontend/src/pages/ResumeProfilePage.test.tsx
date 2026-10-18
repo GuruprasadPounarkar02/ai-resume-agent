@@ -208,6 +208,58 @@ describe("ResumeProfilePage", () => {
     expect(calls.some((c) => c.key === "POST /api/profile/from-resume/1")).toBe(true);
   });
 
+  it("offers a newer reading of the master resume without losing the current profile", async () => {
+    const user = userEvent.setup();
+    const { calls } = mockFetch({
+      "GET /api/settings": () => json(settingsResponse),
+      "GET /api/resumes": () => json([resumeSummary({ parse_status: "parsed" })]),
+      "GET /api/profile": () =>
+        json(
+          profile({
+            status: "confirmed",
+            newer_reading: {
+              resume_id: 1,
+              resume_filename: "Alex Morgan CV.pdf",
+              parsed_at: "2026-10-18T11:00:00Z",
+              reason: "reread",
+            },
+          }),
+        ),
+      "POST /api/profile/from-resume/1": () =>
+        json(profile({ status: "draft", data: profileData({ headline: "Newer reading" }) })),
+    });
+    renderPage();
+    expect(await screen.findByText(/There is a newer reading of your master resume/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Use the newer reading" }));
+    expect(await screen.findByDisplayValue("Newer reading")).toBeInTheDocument();
+    expect(calls.some((c) => c.key === "POST /api/profile/from-resume/1")).toBe(true);
+  });
+
+  it("lets the user keep the current profile instead", async () => {
+    const user = userEvent.setup();
+    const { calls } = mockFetch({
+      "GET /api/settings": () => json(settingsResponse),
+      "GET /api/resumes": () => json([resumeSummary({ parse_status: "parsed" })]),
+      "GET /api/profile": () =>
+        json(
+          profile({
+            status: "confirmed",
+            newer_reading: {
+              resume_id: 2,
+              resume_filename: "CV v2.docx",
+              parsed_at: "2026-10-18T11:00:00Z",
+              reason: "different_master",
+            },
+          }),
+        ),
+    });
+    renderPage();
+    expect(await screen.findByText(/Your master resume is now “CV v2.docx”/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Keep my current profile" }));
+    expect(screen.queryByText(/Your master resume is now/)).not.toBeInTheDocument();
+    expect(calls.some((c) => c.key.startsWith("POST /api/profile/from-resume"))).toBe(false);
+  });
+
   it("shows the extracted text on request", async () => {
     const user = userEvent.setup();
     mockFetch({

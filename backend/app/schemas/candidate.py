@@ -148,6 +148,15 @@ class CandidateProfileData(_Clean):
 # ----------------------------------------------------------------------------- API
 
 
+class NewerReading(BaseModel):
+    """A reading of the master resume that the profile doesn't reflect yet."""
+
+    resume_id: int
+    resume_filename: str
+    parsed_at: datetime
+    reason: Literal["reread", "different_master"]
+
+
 class ProfileOut(BaseModel):
     exists: bool
     status: Literal["none", "draft", "confirmed"]
@@ -156,6 +165,7 @@ class ProfileOut(BaseModel):
     data: CandidateProfileData
     updated_at: datetime | None
     unverified_skill_count: int = 0
+    newer_reading: NewerReading | None = None
 
 
 class ProfileUpdate(BaseModel):

@@ -2,7 +2,14 @@ import type {
   AppSettings,
   ApiErrorBody,
   Health,
+  JobCheck,
+  JobDetail,
+  JobList,
+  JobListParams,
   JobPreferences,
+  JobSearchRequest,
+  JobSources,
+  JobSourceSettings,
   OllamaStatus,
   OllamaTestResult,
   ParseResult,
@@ -10,7 +17,9 @@ import type {
   ProfileData,
   ResumeDetail,
   ResumeSummary,
+  SearchResult,
   SettingsOptions,
+  UserState,
 } from "../types/api";
 
 const BASE = import.meta.env.VITE_API_BASE_URL ?? "";
@@ -27,6 +36,16 @@ export class ApiError extends Error {
     super(message);
     this.name = "ApiError";
   }
+}
+
+function query(params: object): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === "" || value === false) continue;
+    for (const item of Array.isArray(value) ? value : [value]) search.append(key, String(item));
+  }
+  const text = search.toString();
+  return text ? `?${text}` : "";
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -101,4 +120,16 @@ export const api = {
     request<Profile>("/api/profile", { method: "PUT", body: JSON.stringify({ data }) }),
   replaceProfileFromResume: (id: number) =>
     request<Profile>(`/api/profile/from-resume/${id}`, { method: "POST" }),
+
+  jobs: (params: JobListParams = {}) => request<JobList>(`/api/jobs${query(params)}`),
+  job: (id: number) => request<JobDetail>(`/api/jobs/${id}`),
+  searchJobs: (body: JobSearchRequest = {}) =>
+    request<SearchResult>("/api/jobs/search", { method: "POST", body: JSON.stringify(body) }),
+  latestSearch: () => request<SearchResult | null>("/api/jobs/searches/latest"),
+  setJobState: (id: number, user_state: UserState) =>
+    request<JobDetail>(`/api/jobs/${id}`, { method: "PATCH", body: JSON.stringify({ user_state }) }),
+  checkJob: (id: number) => request<JobCheck>(`/api/jobs/${id}/check`, { method: "POST" }),
+  jobSources: () => request<JobSources>("/api/jobs/sources"),
+  saveJobSources: (value: JobSourceSettings) =>
+    request<JobSources>("/api/jobs/sources", { method: "PUT", body: JSON.stringify(value) }),
 };

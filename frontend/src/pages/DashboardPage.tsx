@@ -194,7 +194,8 @@ export function DashboardPage() {
         <h2>Next up</h2>
         <p>
           Once all checks pass, upload your resume in <Link to="/profile">Resume profile</Link>. Then set the
-          countries and roles you're targeting in <Link to="/settings">Settings</Link> so job search can use them.
+          countries and roles you're targeting in <Link to="/settings">Settings</Link>, and find matching roles in{" "}
+          <Link to="/jobs">Jobs</Link>.
         </p>
       </section>
     </div>

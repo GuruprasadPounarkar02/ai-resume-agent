@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { json, mockFetch, ollamaReady } from "../test/fetchMock";
+import { jobSources } from "../test/jobFixtures";
 import type { AppSettings, JobPreferences } from "../types/api";
 import { SettingsPage } from "./SettingsPage";
 
@@ -34,6 +35,11 @@ function setup(save?: (body: { job_preferences: JobPreferences }) => Response) {
     "GET /api/settings": () => json(settings(prefs)),
     "GET /api/settings/options": () => json(options),
     "GET /api/health/ollama": () => json(ollamaReady),
+    "GET /api/jobs/sources": () => json(jobSources()),
+    "PUT /api/jobs/sources": (init) => {
+      const body = JSON.parse(String(init?.body));
+      return json(jobSources({ greenhouse_boards: body.greenhouse_boards, lever_sites: body.lever_sites }));
+    },
     "PUT /api/settings": (init) => {
       const body = JSON.parse(String(init?.body));
       return save ? save(body) : json(settings(body.job_preferences));
@@ -48,6 +54,31 @@ function setup(save?: (body: { job_preferences: JobPreferences }) => Response) {
 }
 
 describe("SettingsPage", () => {
+  it("shows job sources with key status and saves source choices", async () => {
+    const user = userEvent.setup();
+    const { calls } = setup();
+
+    const adzuna = (await screen.findByText("Adzuna")).closest("li") as HTMLElement;
+    expect(adzuna).toHaveTextContent("Needs ADZUNA_APP_ID and ADZUNA_APP_KEY in backend/.env");
+    expect(adzuna).toHaveTextContent("0 of 200 requests used in the last 24 hours");
+    const remotive = screen.getByText("Remotive").closest("li") as HTMLElement;
+    expect(remotive).toHaveTextContent("No key needed");
+
+    await user.click(screen.getByRole("checkbox", { name: "Remotive" }));
+    await user.type(screen.getByLabelText("Lever companies"), "https://jobs.lever.co/tidewater{Enter}");
+    await user.click(screen.getByRole("button", { name: "Save job sources" }));
+
+    expect(await screen.findByText("Job sources saved")).toBeInTheDocument();
+    const saved = calls.find((c) => c.key === "PUT /api/jobs/sources")!.body as {
+      enabled: Record<string, boolean>;
+      greenhouse_boards: string[];
+      lever_sites: string[];
+    };
+    expect(saved.enabled).toEqual({ adzuna: true, remotive: false, greenhouse: true });
+    expect(saved.greenhouse_boards).toEqual(["brightwave"]);
+    expect(saved.lever_sites).toEqual(["https://jobs.lever.co/tidewater"]);
+  });
+
   it("shows the configured local model", async () => {
     setup();
     expect(await screen.findByText("http://localhost:11434")).toBeInTheDocument();

@@ -10,22 +10,34 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
-from app.api import health, profiles, resumes
+from app.api import health, jobs, profiles, resumes
 from app.api import settings as settings_api
 from app.config import Settings, get_settings
 from app.database import build_engine, build_session_factory, run_migrations
 from app.errors import register_error_handlers
+from app.services.job_search_service import make_client_factory
+from app.services.job_sources import build_sources
 from app.services.llm_service import LLMService
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+# httpx logs every request URL at INFO level. Job-source URLs can carry API keys
+# (Adzuna's app_key), so keep httpx quiet: only warnings and errors.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger("careerpilot")
 
 
-def create_app(settings: Settings | None = None, llm_service: LLMService | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    llm_service: LLMService | None = None,
+    job_transport: httpx.BaseTransport | None = None,
+) -> FastAPI:
+    """Build the app. Tests pass a fake LLM service and a fake HTTP transport for job
+    sources so nothing leaves the machine."""
     settings = settings or get_settings()
     settings.ensure_data_dirs()
 
@@ -55,6 +67,8 @@ def create_app(settings: Settings | None = None, llm_service: LLMService | None 
     app.state.engine = engine
     app.state.session_factory = build_session_factory(engine)
     app.state.llm_service = llm_service or LLMService.from_settings(settings)
+    app.state.job_sources = build_sources(settings)
+    app.state.job_client_factory = make_client_factory(settings, job_transport)
 
     app.add_middleware(
         CORSMiddleware,
@@ -69,6 +83,7 @@ def create_app(settings: Settings | None = None, llm_service: LLMService | None 
     app.include_router(settings_api.router)
     app.include_router(resumes.router)
     app.include_router(profiles.router)
+    app.include_router(jobs.router)
     return app
 
 
