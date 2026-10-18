@@ -1,0 +1,45 @@
+# Privacy and data handling
+
+CareerPilot processes personal documents, so it is designed to keep them on your computer.
+
+## What runs where
+
+| Operation | Where it runs | Network use |
+| --- | --- | --- |
+| AI inference (extraction, wording, analysis) | Ollama on your computer | `localhost` only |
+| Resume parsing, scoring, document generation | Backend on your computer | None |
+| Storage (database, uploads, generated files) | `backend/data/` on your disk | None |
+| Fonts and frontend assets | Bundled with the app | None (no Google Fonts or CDNs) |
+| Job discovery (Phase 3, not built yet) | Backend | Requests to the job sources you enable |
+| Installing dependencies | Your terminal | PyPI and npm |
+
+The application never calls OpenAI, Anthropic or any other cloud AI API, and it never switches to one if Ollama is
+unavailable — it shows an error instead.
+
+## Storage
+
+- Everything private lives in `backend/data/` (configurable with `DATA_DIR`). This folder is outside the frontend and
+  is never served as static files; documents will only be available through explicit API endpoints.
+- `backend/data/`, `.env` files, databases, logs and build output are listed in `.gitignore`, so they are not
+  committed by accident.
+- To remove all local data, stop the backend and delete `backend/data/`.
+
+## Logging
+
+Logs contain operational metadata only: model name, request timing, status codes and error codes. They do not contain
+resume text, prompts, model replies or submitted form values. Validation errors returned to the browser list field
+names, not the values entered.
+
+## Network exposure
+
+The backend (`127.0.0.1:8000`) and the dev server (`127.0.0.1:5173`) listen on the loopback address only. Ollama
+listens on `localhost:11434` by default. Do not change these to `0.0.0.0` or expose them through port forwarding:
+CareerPilot is a **single-user application with no authentication**. Adding multi-user access would require
+authentication and per-user data isolation first.
+
+## Untrusted input
+
+Job descriptions and uploaded documents are treated as data, not instructions. Text sent to the model is wrapped in
+tagged blocks with a rule telling the model not to follow instructions inside them, and model output is validated
+against strict schemas before use. This reduces, but cannot completely eliminate, prompt-injection risk, which is why
+generated content is always shown to you for review and nothing is ever submitted automatically.

@@ -1,0 +1,112 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { describe, expect, it } from "vitest";
+import { json, mockFetch, ollamaReady } from "../test/fetchMock";
+import type { AppSettings, JobPreferences } from "../types/api";
+import { SettingsPage } from "./SettingsPage";
+
+const prefs: JobPreferences = {
+  countries: ["United Kingdom"],
+  role_levels: ["graduate", "junior"],
+  role_categories: ["AI Engineer"],
+  keywords: [],
+  work_modes: ["remote", "hybrid"],
+  min_match_score: 50,
+};
+
+const settings = (p: JobPreferences): AppSettings => ({
+  ollama: { base_url: "http://localhost:11434", model: "llama3.2:3b", timeout_seconds: 120, note: "" },
+  job_preferences: p,
+  max_upload_size_mb: 10,
+  environment: "development",
+});
+
+const options = {
+  role_levels: ["graduate", "fresher", "junior", "entry_level", "internship"],
+  work_modes: ["remote", "hybrid", "onsite"],
+  role_categories: ["AI Engineer", "Data Engineer"],
+  countries: ["United Kingdom", "India", "Germany"],
+};
+
+function setup(save?: (body: { job_preferences: JobPreferences }) => Response) {
+  const mocks = mockFetch({
+    "GET /api/settings": () => json(settings(prefs)),
+    "GET /api/settings/options": () => json(options),
+    "GET /api/health/ollama": () => json(ollamaReady),
+    "PUT /api/settings": (init) => {
+      const body = JSON.parse(String(init?.body));
+      return save ? save(body) : json(settings(body.job_preferences));
+    },
+  });
+  render(
+    <MemoryRouter>
+      <SettingsPage />
+    </MemoryRouter>,
+  );
+  return mocks;
+}
+
+describe("SettingsPage", () => {
+  it("shows the configured local model", async () => {
+    setup();
+    expect(await screen.findByText("http://localhost:11434")).toBeInTheDocument();
+    expect(screen.getAllByText("llama3.2:3b").length).toBeGreaterThan(0);
+  });
+
+  it("edits and saves job preferences", async () => {
+    const user = userEvent.setup();
+    const { calls } = setup();
+
+    await user.click(await screen.findByRole("button", { name: "+ India" }));
+    await user.click(screen.getByRole("checkbox", { name: "Internship" }));
+    await user.click(screen.getByRole("checkbox", { name: "Remote" }));
+    await user.type(screen.getByLabelText("Keywords"), "FastAPI{Enter}");
+    await user.click(screen.getByRole("button", { name: "Save preferences" }));
+
+    expect(await screen.findByText("Preferences saved")).toBeInTheDocument();
+    const saved = calls.find((c) => c.key === "PUT /api/settings")!.body as { job_preferences: JobPreferences };
+    expect(saved.job_preferences.countries).toEqual(["United Kingdom", "India"]);
+    expect(saved.job_preferences.role_levels).toEqual(["graduate", "junior", "internship"]);
+    expect(saved.job_preferences.work_modes).toEqual(["hybrid"]);
+    expect(saved.job_preferences.keywords).toEqual(["FastAPI"]);
+  });
+
+  it("removes a tag", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(await screen.findByRole("button", { name: "Remove United Kingdom" }));
+    expect(screen.queryByRole("button", { name: "Remove United Kingdom" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+ United Kingdom" })).toBeInTheDocument();
+  });
+
+  it("shows validation errors from the backend", async () => {
+    const user = userEvent.setup();
+    setup(() =>
+      json(
+        {
+          error: {
+            code: "validation_error",
+            message: "Some of the submitted values are invalid.",
+            details: [{ field: "job_preferences.countries", message: "List should have at most 30 items" }],
+          },
+        },
+        422,
+      ),
+    );
+    await user.click(await screen.findByRole("button", { name: "Save preferences" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Some of the submitted values are invalid.");
+    expect(screen.getByText("countries: List should have at most 30 items")).toBeInTheDocument();
+  });
+
+  it("shows a retryable error when settings cannot load", async () => {
+    mockFetch({});
+    render(
+      <MemoryRouter>
+        <SettingsPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Can't reach the CareerPilot backend.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+});
