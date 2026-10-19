@@ -3,6 +3,7 @@ import type { Job, UserState } from "../types/api";
 import { formatAge, formatDay } from "../utils/format";
 import { LEVEL_LABELS, workModeText } from "../utils/jobLabels";
 import { ScoreBadge } from "./ScoreBadge";
+import { StatusBadge } from "./StatusBadge";
 
 interface Props {
   job: Job;
@@ -28,6 +29,11 @@ export function JobCard({ job, busy, onState }: Props) {
             </h3>
             {shortlisted && <span className="badge">Shortlisted</span>}
             {closed && <span className="badge badge--muted">Closed</span>}
+            {job.application && (
+              <Link to={`/applications/${job.application.id}`} className="job-card__tracked" title="Open in the application tracker">
+                <StatusBadge status={job.application.status} prefix="Tracker" />
+              </Link>
+            )}
           </div>
           <p className="job-card__company">
             {job.company || "Company not stated"}

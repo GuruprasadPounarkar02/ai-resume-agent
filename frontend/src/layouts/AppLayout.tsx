@@ -1,11 +1,13 @@
 import { NavLink, Outlet } from "react-router-dom";
 
 const NAV = [
-  { to: "/", label: "Pre-flight check", end: true },
+  { to: "/", label: "Dashboard", end: true },
   { to: "/profile", label: "Resume profile", end: false },
   { to: "/jobs", label: "Jobs", end: false },
+  { to: "/applications", label: "Applications", end: false },
   { to: "/tailored", label: "Tailored resumes", end: false },
   { to: "/letters", label: "Cover letters", end: false },
+  { to: "/preflight", label: "Pre-flight check", end: false },
   { to: "/settings", label: "Settings", end: false },
 ];
 

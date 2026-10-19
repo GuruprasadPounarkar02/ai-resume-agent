@@ -1,10 +1,13 @@
 import { Route, Routes } from "react-router-dom";
 import { AppLayout } from "./layouts/AppLayout";
+import { ApplicationPage } from "./pages/ApplicationPage";
+import { ApplicationsPage } from "./pages/ApplicationsPage";
 import { CoverLetterPage } from "./pages/CoverLetterPage";
 import { CoverLettersPage } from "./pages/CoverLettersPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { JobDetailPage } from "./pages/JobDetailPage";
 import { JobsPage } from "./pages/JobsPage";
+import { PreflightPage } from "./pages/PreflightPage";
 import { ResumeProfilePage } from "./pages/ResumeProfilePage";
 import { ResumeVersionPage } from "./pages/ResumeVersionPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -33,6 +36,9 @@ export function App() {
         <Route path="tailored/:id" element={<ResumeVersionPage />} />
         <Route path="letters" element={<CoverLettersPage />} />
         <Route path="letters/:id" element={<CoverLetterPage />} />
+        <Route path="applications" element={<ApplicationsPage />} />
+        <Route path="applications/:id" element={<ApplicationPage />} />
+        <Route path="preflight" element={<PreflightPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>

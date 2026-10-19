@@ -1,203 +1,171 @@
-import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { StatusMark, type StatusKind } from "../components/StatusMark";
-import { toApiError, useApi } from "../hooks/useApi";
-import { api, type ApiError } from "../services/api";
-import type { OllamaTestResult } from "../types/api";
+import { ErrorNotice } from "../components/ErrorNotice";
+import { useApi } from "../hooks/useApi";
+import { api } from "../services/api";
+import type { Dashboard } from "../types/api";
+import { STATUS_LABELS, STAGE_GROUPS, statusTone } from "../utils/applicationLabels";
+import { formatAge, formatDay } from "../utils/format";
 
-interface Check {
-  title: string;
-  kind: StatusKind;
-  detail: ReactNode;
-  hint?: string | null;
-  action?: ReactNode;
+const UPCOMING_LABELS = { deadline: "Deadline", follow_up: "Follow up", interview: "Interview" } as const;
+
+function Tile({ label, value, to, note }: { label: string; value: number; to?: string; note?: string }) {
+  const body = (
+    <>
+      <span className="stat__value">{value}</span>
+      <span className="stat__label">{label}</span>
+      {note && <span className="stat__note">{note}</span>}
+    </>
+  );
+  return <li className="stat">{to ? <Link to={to}>{body}</Link> : body}</li>;
 }
 
-type TestState =
-  | { phase: "idle" }
-  | { phase: "running" }
-  | { phase: "done"; result: OllamaTestResult }
-  | { phase: "failed"; error: ApiError };
+function Pipeline({ data }: { data: Dashboard["applications"] }) {
+  if (data.tracked === 0) return null;
+  return (
+    <section className="panel" aria-labelledby="pipeline-heading">
+      <h2 id="pipeline-heading">Applications by stage</h2>
+      <div className="pipeline-bar" aria-hidden="true">
+        {STAGE_GROUPS.flatMap((g) => g.statuses)
+          .filter((s) => data.by_status[s] > 0)
+          .map((s) => (
+            <span
+              key={s}
+              className={`pipeline-bar__seg status-fill--${statusTone(s)}`}
+              style={{ flexGrow: data.by_status[s] }}
+              title={`${STATUS_LABELS[s]}: ${data.by_status[s]}`}
+            />
+          ))}
+      </div>
+      <div className="pipeline-groups">
+        {STAGE_GROUPS.map((group) => (
+          <div key={group.label}>
+            <h3>{group.label}</h3>
+            <ul className="plain-list">
+              {group.statuses.map((s) => (
+                <li key={s} className={data.by_status[s] ? "" : "muted"}>
+                  <Link to={`/applications?status=${s}`}>
+                    <span className={`dot status-fill--${statusTone(s)}`} aria-hidden="true" />
+                    {STATUS_LABELS[s]}
+                  </Link>{" "}
+                  <strong>{data.by_status[s]}</strong>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export function DashboardPage() {
-  const health = useApi(api.health);
+  const state = useApi(api.dashboard);
   const ollama = useApi(api.ollamaStatus);
-  const [test, setTest] = useState<TestState>({ phase: "idle" });
-
-  const recheck = () => {
-    health.reload();
-    ollama.reload();
-    setTest({ phase: "idle" });
-  };
-
-  const runTest = async () => {
-    setTest({ phase: "running" });
-    try {
-      setTest({ phase: "done", result: await api.ollamaTest() });
-    } catch (err) {
-      setTest({ phase: "failed", error: toApiError(err) });
-    }
-  };
-
-  const backendUp = !!health.data && !health.error;
-  const status = ollama.error ? null : ollama.data;
-  const checks: Check[] = [];
-
-  // 1. Backend
-  checks.push(
-    health.loading && !health.data
-      ? { title: "Backend", kind: "pending", detail: "Contacting the API…" }
-      : health.error
-        ? { title: "Backend", kind: "fault", detail: health.error.message, hint: health.error.hint }
-        : {
-            title: "Backend",
-            kind: "go",
-            detail: `${health.data!.app} ${health.data!.version} is running (${health.data!.environment}).`,
-          },
-  );
-
-  // 2. Database
-  checks.push(
-    !backendUp
-      ? { title: "Database", kind: "idle", detail: "Waiting for the backend." }
-      : health.data!.database_ok
-        ? { title: "Database", kind: "go", detail: "SQLite database is connected and migrated." }
-        : {
-            title: "Database",
-            kind: "fault",
-            detail: "The backend can't open its database.",
-            hint: "Check DATABASE_URL in backend/.env, then run: alembic upgrade head",
-          },
-  );
-
-  // 3. Ollama
-  checks.push(
-    !backendUp
-      ? { title: "Ollama", kind: "idle", detail: "Waiting for the backend." }
-      : ollama.loading && !ollama.data
-        ? { title: "Ollama", kind: "pending", detail: "Looking for Ollama…" }
-        : !status
-          ? { title: "Ollama", kind: "fault", detail: ollama.error?.message ?? "Status unavailable." }
-          : status.reachable
-            ? {
-                title: "Ollama",
-                kind: "go",
-                detail: `Running at ${status.base_url}${status.version ? ` (version ${status.version})` : ""}.`,
-              }
-            : { title: "Ollama", kind: "fault", detail: status.message, hint: status.hint },
-  );
-
-  // 4. Local model
-  checks.push(
-    !status?.reachable
-      ? { title: "Local model", kind: "idle", detail: "Waiting for Ollama." }
-      : !status.configured_model
-        ? { title: "Local model", kind: "caution", detail: status.message, hint: status.hint }
-        : status.model_available
-          ? { title: "Local model", kind: "go", detail: `${status.configured_model} is installed.` }
-          : { title: "Local model", kind: "fault", detail: status.message, hint: status.hint },
-  );
-
-  // 5. Test prompt
-  const ready = !!status?.ready;
-  const testButton = (
-    <button
-      type="button"
-      className="button"
-      onClick={runTest}
-      disabled={!ready || test.phase === "running"}
-    >
-      {test.phase === "running" ? "Waiting for the model…" : test.phase === "idle" ? "Run test prompt" : "Run again"}
-    </button>
-  );
-  checks.push(
-    !ready
-      ? { title: "Test prompt", kind: "idle", detail: "Available once the model is installed.", action: testButton }
-      : test.phase === "running"
-        ? {
-            title: "Test prompt",
-            kind: "pending",
-            detail: "The first prompt can take a while as the model loads into memory.",
-            action: testButton,
-          }
-        : test.phase === "done"
-          ? {
-              title: "Test prompt",
-              kind: "go",
-              detail: (
-                <>
-                  {test.result.model} replied in {test.result.seconds.toFixed(1)}s:{" "}
-                  <q className="reply">{test.result.reply}</q>
-                </>
-              ),
-              action: testButton,
-            }
-          : test.phase === "failed"
-            ? {
-                title: "Test prompt",
-                kind: "fault",
-                detail: test.error.message,
-                hint: test.error.hint,
-                action: testButton,
-              }
-            : {
-                title: "Test prompt",
-                kind: "idle",
-                detail: "Send a short prompt to confirm the model answers.",
-                action: testButton,
-              },
-  );
-
-  const passing = checks.filter((c) => c.kind === "go").length;
+  const data = state.data;
 
   return (
-    <div className="page">
+    <div className="page page--wide">
       <header className="page__header">
-        <h1>Pre-flight check</h1>
-        <p className="lede">
-          CareerPilot needs these five things working before it can read your resume and match jobs.
-        </p>
+        <h1>Dashboard</h1>
+        <p className="lede">Where your search stands. Every number is counted from what's saved on this computer.</p>
       </header>
 
-      <section className="checklist" aria-labelledby="checklist-summary">
-        <div className="checklist__bar">
-          <p id="checklist-summary" className="checklist__summary" aria-live="polite">
-            {passing} of {checks.length} checks passing
+      {ollama.data && !ollama.data.ready && (
+        <div className="notice notice--warn" role="status">
+          <p className="notice__message">Your local AI isn't ready: {ollama.data.message}</p>
+          <p className="notice__hint">
+            Job search and the tracker still work. See the <Link to="/preflight">pre-flight check</Link> for what to fix.
           </p>
-          <div className="gauge" aria-hidden="true">
-            {checks.map((c, i) => (
-              <span key={i} className={`gauge__seg gauge__seg--${c.kind}`} />
-            ))}
-          </div>
-          <button type="button" className="button button--quiet" onClick={recheck}>
-            Check again
-          </button>
         </div>
+      )}
 
-        <ol className="checks">
-          {checks.map((check, i) => (
-            <li key={check.title} className={`check check--${check.kind}`}>
-              <span className="check__num">{i + 1}</span>
-              <StatusMark kind={check.kind} />
-              <div className="check__body">
-                <h2 className="check__title">{check.title}</h2>
-                <p className="check__detail">{check.detail}</p>
-                {check.hint && <p className="check__hint">{check.hint}</p>}
-              </div>
-              {check.action && <div className="check__action">{check.action}</div>}
-            </li>
-          ))}
-        </ol>
-      </section>
+      {state.error ? (
+        <ErrorNotice error={state.error} onRetry={state.reload} />
+      ) : !data ? (
+        <p className="muted">Loading…</p>
+      ) : (
+        <>
+          {!data.has_profile && (
+            <section className="panel getting-started" aria-labelledby="start-heading">
+              <h2 id="start-heading">Getting started</h2>
+              <ol>
+                <li>
+                  Check your local AI on the <Link to="/preflight">pre-flight check</Link>.
+                </li>
+                <li>
+                  Upload your resume and review your profile in <Link to="/profile">Resume profile</Link>.
+                </li>
+                <li>
+                  Set your target countries and roles in <Link to="/settings">Settings</Link>, then search in{" "}
+                  <Link to="/jobs">Jobs</Link>.
+                </li>
+              </ol>
+            </section>
+          )}
 
-      <section className="next">
-        <h2>Next up</h2>
-        <p>
-          Once all checks pass, upload your resume in <Link to="/profile">Resume profile</Link>. Then set the
-          countries and roles you're targeting in <Link to="/settings">Settings</Link>, and find matching roles in{" "}
-          <Link to="/jobs">Jobs</Link>.
-        </p>
-      </section>
+          <h2 className="section-title">Jobs</h2>
+          <ul className="stats" aria-label="Jobs">
+            <Tile label="Jobs found" value={data.jobs.total} to="/jobs" />
+            <Tile label="New this week" value={data.jobs.new_this_week} to="/jobs" note="not yet shortlisted or dismissed" />
+            <Tile label="Shortlisted" value={data.jobs.shortlisted} to="/jobs" />
+          </ul>
+
+          <h2 className="section-title">Applications</h2>
+          <ul className="stats" aria-label="Applications">
+            <Tile label="Tracked" value={data.applications.tracked} to="/applications" note={`${data.applications.active} still open`} />
+            <Tile label="Applied" value={data.applications.submitted} to="/applications?status=applied" />
+            <Tile label="Interviews" value={data.applications.interviews} to="/applications?status=interview" />
+            <Tile label="Offers" value={data.applications.offers} to="/applications?status=offer" />
+          </ul>
+
+          <div className="dashboard-grid">
+            <div className="dashboard-grid__main">
+              <Pipeline data={data.applications} />
+              <section className="panel" aria-labelledby="activity-heading">
+                <h2 id="activity-heading">Recent activity</h2>
+                {data.activity.length === 0 ? (
+                  <p className="muted">Nothing yet. Searches, tailored resumes, cover letters and application changes show up here.</p>
+                ) : (
+                  <ul className="plain-list activity">
+                    {data.activity.map((a, n) => (
+                      <li key={`${a.at}-${n}`} className={`activity__item activity__item--${a.kind}`}>
+                        {a.link ? <Link to={a.link}>{a.text}</Link> : a.text}
+                        <span className="muted">{formatAge(a.at)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </div>
+            <section className="panel" aria-labelledby="upcoming-heading">
+              <h2 id="upcoming-heading">Coming up</h2>
+              {data.upcoming.length === 0 ? (
+                <p className="muted">
+                  No deadlines, follow-ups or interviews in the next two weeks. Add dates to an application in the{" "}
+                  <Link to="/applications">tracker</Link>.
+                </p>
+              ) : (
+                <ul className="plain-list upcoming">
+                  {data.upcoming.map((u) => (
+                    <li key={`${u.application_id}-${u.kind}`} className={u.overdue ? "upcoming__item is-overdue" : "upcoming__item"}>
+                      <span className="upcoming__date">
+                        {formatDay(u.date)}
+                        {u.time && `, ${u.time}`}
+                        {u.overdue && " · overdue"}
+                      </span>
+                      <span className={`upcoming__kind upcoming__kind--${u.kind}`}>{UPCOMING_LABELS[u.kind]}</span>
+                      <Link to={`/applications/${u.application_id}`}>
+                        {u.job_title}
+                        {u.company && ` · ${u.company}`}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+        </>
+      )}
     </div>
   );
 }

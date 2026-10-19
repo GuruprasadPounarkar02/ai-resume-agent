@@ -66,6 +66,13 @@ is checked against, in the local database. CareerPilot doesn't look up employers
 anywhere. DOCX files follow the same rules as tailored resumes, and are deleted when you delete the letter. Logs
 record counts and timings, not letter text.
 
+## Application tracker
+
+Applications, their dates, notes and history are stored only in the local database. Notes can hold personal details
+(recruiter names, interview feedback), so treat `backend/data/` as private. Nothing in the tracker is sent anywhere or
+given to the local model. Logs record an application's id and stage, never its notes. The tracker never asks for your
+right-to-work or immigration status.
+
 ## Logging
 
 Logs contain operational metadata only: model name, request timing, status codes, error codes, and for job searches

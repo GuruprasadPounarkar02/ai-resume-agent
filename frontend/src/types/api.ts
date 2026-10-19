@@ -285,6 +285,8 @@ export interface Job {
   has_visa_mention: boolean;
   also_listed_on: DuplicateListing[];
   match: MatchSummary | null;
+  /** Set when you're tracking an application for this job. */
+  application?: ApplicationRef | null;
 }
 
 export interface JobDetail extends Job {
@@ -612,4 +614,148 @@ export interface CoverLetterText {
   body: string;
   closing: string;
   signature: string;
+}
+
+// ----------------------------------------------------------------------------- applications
+
+export type ApplicationStatus =
+  | "discovered"
+  | "shortlisted"
+  | "resume_generated"
+  | "ready_to_review"
+  | "applied"
+  | "assessment"
+  | "interview"
+  | "offer"
+  | "rejected"
+  | "withdrawn";
+
+export interface ApplicationRef {
+  id: number;
+  status: ApplicationStatus;
+  status_label: string;
+}
+
+export interface DocumentRef {
+  id: number;
+  version: number;
+  status: "draft" | "approved";
+}
+
+export interface Application {
+  id: number;
+  job_id: number | null;
+  job_title: string;
+  company: string;
+  location: string;
+  apply_url: string;
+  status: ApplicationStatus;
+  status_label: string;
+  applied_on: string | null;
+  deadline: string | null;
+  interview_at: string | null;
+  follow_up_on: string | null;
+  notes: string;
+  resume_version: DocumentRef | null;
+  cover_letter: DocumentRef | null;
+  job_status: string | null;
+  match_score: number | null;
+  follow_up_due: boolean;
+  deadline_soon: boolean;
+  deadline_passed: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApplicationEvent {
+  id: number;
+  kind: "created" | "status" | "details";
+  from_status: ApplicationStatus | null;
+  to_status: ApplicationStatus | null;
+  message: string;
+  created_at: string;
+}
+
+export interface ApplicationDetail extends Application {
+  events: ApplicationEvent[];
+  suggestion: { status: ApplicationStatus; reason: string } | null;
+  resume_versions: DocumentRef[];
+  cover_letters: DocumentRef[];
+}
+
+export interface ApplicationList {
+  items: Application[];
+  total: number;
+  counts: Record<ApplicationStatus, number>;
+}
+
+export type ApplicationSort =
+  | "updated"
+  | "created"
+  | "deadline"
+  | "follow_up"
+  | "applied"
+  | "interview"
+  | "company"
+  | "status";
+
+export interface ApplicationListParams {
+  status?: ApplicationStatus[];
+  q?: string;
+  attention?: boolean;
+  sort?: ApplicationSort;
+  order?: "asc" | "desc";
+}
+
+export interface ApplicationCreate {
+  job_id?: number;
+  job_title?: string;
+  company?: string;
+  location?: string;
+  apply_url?: string;
+  status?: ApplicationStatus;
+  confirm_applied?: boolean;
+  applied_on?: string | null;
+  deadline?: string | null;
+  follow_up_on?: string | null;
+  notes?: string;
+}
+
+export interface ApplicationUpdate {
+  status?: ApplicationStatus;
+  confirm_applied?: boolean;
+  applied_on?: string | null;
+  deadline?: string | null;
+  interview_at?: string | null;
+  follow_up_on?: string | null;
+  notes?: string;
+  resume_version_id?: number | null;
+  cover_letter_id?: number | null;
+  job_title?: string;
+  company?: string;
+  location?: string;
+  apply_url?: string;
+}
+
+export interface Dashboard {
+  has_profile: boolean;
+  jobs: { total: number; new_this_week: number; shortlisted: number };
+  applications: {
+    tracked: number;
+    by_status: Record<ApplicationStatus, number>;
+    submitted: number;
+    interviews: number;
+    offers: number;
+    active: number;
+  };
+  upcoming: {
+    application_id: number;
+    job_title: string;
+    company: string;
+    kind: "deadline" | "follow_up" | "interview";
+    date: string;
+    time: string | null;
+    overdue: boolean;
+  }[];
+  activity: { kind: "application" | "search" | "resume" | "letter"; at: string; text: string; link: string | null }[];
 }

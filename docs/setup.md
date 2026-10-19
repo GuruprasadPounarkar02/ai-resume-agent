@@ -92,7 +92,7 @@ Open <http://127.0.0.1:5173>. Vite forwards `/api` requests to the backend on po
 
 ## 5. Confirm everything works
 
-On the **Pre-flight check** page, all of Backend, Database, Ollama and Local model should show a green tick. Click
+Open **Pre-flight check** in the menu. All of Backend, Database, Ollama and Local model should show a green tick. Click
 **Run test prompt**; the model's reply appears and the fifth tick turns green. The first prompt may take 10–60 seconds
 while the model loads.
 

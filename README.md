@@ -5,12 +5,12 @@ graduate and junior roles, explains how well you match each one, and drafts trut
 for you to review. All AI runs on your own computer through [Ollama](https://ollama.com) — no OpenAI, Anthropic or other
 paid AI API is used.
 
-> **Status: Phases 1–6 are complete.** The foundation (backend, database, local-AI checks, settings, web interface),
+> **Status: Phases 1–7 are complete.** The foundation (backend, database, local-AI checks, settings, web interface),
 > resume management (upload, text extraction, AI profile extraction with evidence checks, review and correction),
 > job discovery (six real job sources, normalisation, de-duplication, filters, freshness checks), explainable job
 > matching, truthful tailored resumes (claim-checked rewording, versioning, comparison, ATS check, DOCX) and
-> claim-checked cover letters (drafting, editing, approval, DOCX) run and are tested. Application tracking is not
-> built yet — see [Roadmap](#roadmap).
+> claim-checked cover letters (drafting, editing, approval, DOCX), the application tracker and the dashboard run and
+> are tested. Polish and optional extras come next — see [Roadmap](#roadmap).
 
 ## The problem
 
@@ -20,8 +20,12 @@ the repetitive parts while keeping you in control: it never invents experience, 
 
 ## What works today
 
-- **Pre-flight check** — a dashboard that checks, in order, that the backend, database, Ollama and your chosen model
-  are working, and lets you send a test prompt to the model. Each failure says exactly how to fix it.
+- **Dashboard** — the home page: jobs found, new this week and shortlisted; applications tracked, applied,
+  interviews and offers; applications by stage; deadlines, follow-ups and interviews coming up in the next two
+  weeks; and recent activity. Every number is counted from your local database. Details:
+  [docs/applications.md](docs/applications.md).
+- **Pre-flight check** — checks, in order, that the backend, database, Ollama and your chosen model are working,
+  and lets you send a test prompt to the model. Each failure says exactly how to fix it.
 - **Resume profile** — upload a PDF or Word (.docx) resume. CareerPilot checks the file's real contents (not just its
   name), extracts the text on your computer, then:
   - reads everything it can with plain rules, so it works even when Ollama is off or the model misses things:
@@ -86,6 +90,13 @@ the repetitive parts while keeping you in control: it never invents experience, 
   placeholders remain, and needing your confirmation for any unmatched sentence) creates a plain DOCX; **Copy text**
   is there for application forms. CareerPilot never sends anything. Details:
   [docs/cover_letters.md](docs/cover_letters.md).
+- **Application tracker** — **Track this job** on any job, or add one you found elsewhere. Move it through
+  Discovered, Shortlisted, Resume generated, Ready to review, Applied, Assessment, Interview, Offer, Rejected or
+  Withdrawn. Marking it as applied (or later) needs your explicit confirmation and the date you applied: CareerPilot
+  never assumes you've applied. Record the deadline, follow-up date, interview time and notes; link the tailored
+  resume and cover letter you sent; and see every change in its history. One application per job (copies of the
+  same listing count as one). Filter by stage, search, sort, or show only what needs attention. Details:
+  [docs/applications.md](docs/applications.md).
 - **Settings** — choose target countries, role levels (graduate, fresher, junior, entry-level, internship), job titles,
   work modes, keywords, a minimum match score and the match score weights; turn job sources on or off, see whether their keys are set and how
   many requests were used today, and add the companies whose Greenhouse or Lever careers pages to search. Saved in
@@ -144,18 +155,19 @@ backend/
     database.py          engine, sessions, migrations, DB health
     errors.py            error shape and handlers
     api/                 health.py, settings.py, resumes.py, profiles.py, jobs.py, resume_versions.py,
-                         cover_letters.py, deps.py
+                         cover_letters.py, applications.py (+ dashboard), deps.py
     models/              app_setting.py, resume.py, candidate.py, job.py, match.py, resume_version.py,
-                         cover_letter.py
+                         cover_letter.py, application.py
     repositories/        settings, resume, candidate and job data access
-    schemas/             settings.py, resume.py, candidate.py, job.py, match.py, tailoring.py, cover_letter.py
-                         (Pydantic models)
+    schemas/             settings.py, resume.py, candidate.py, job.py, match.py, tailoring.py, cover_letter.py,
+                         application.py (Pydantic models)
     services/            llm_service.py, resume_parser.py, resume_sections.py (rule-based reading),
                          profile_extractor.py, resume_service.py,
                          job_sources/ (one adapter per site), job_normalizer.py, job_search_service.py,
                          job_requirements.py, matching.py (scoring), match_service.py, preferences.py,
                          tailoring.py, claim_validator.py, resume_docx.py, ats_checker.py,
-                         resume_version_service.py, letter_checker.py, cover_letter_service.py
+                         resume_version_service.py, letter_checker.py, cover_letter_service.py,
+                         application_service.py, dashboard_service.py
     utils/               security.py (upload checks, safe storage), text_processing.py, timeutil.py
   alembic/               migrations
   tests/                 pytest suite (Ollama is faked)
@@ -164,16 +176,18 @@ backend/
   .env.example
 frontend/
   src/
-    pages/               DashboardPage, ResumeProfilePage, JobsPage, JobDetailPage, ResumeVersionPage,
-                         TailoredResumesPage, CoverLetterPage, CoverLettersPage, SettingsPage (+ tests)
+    pages/               DashboardPage, PreflightPage, ResumeProfilePage, JobsPage, JobDetailPage,
+                         ResumeVersionPage, TailoredResumesPage, CoverLetterPage, CoverLettersPage,
+                         ApplicationsPage, ApplicationPage, SettingsPage (+ tests)
     components/          FileDrop, ProfileEditor, SkillsEditor, JobCard, MatchPanel, ScoreBadge, TailorPanel,
-                         ChangeCard, ResumePreview, AtsReportView, CoverLetterPanel, JobSourcesPanel, …
+                         ChangeCard, ResumePreview, AtsReportView, CoverLetterPanel, ApplicationPanel,
+                         StatusBadge, JobSourcesPanel, …
     services/api.ts      typed API client
     hooks/useApi.ts      loading / error / reload state
     layouts/AppLayout.tsx
     types/api.ts
 docs/                    architecture.md, privacy.md, setup.md, job_sources.md, matching.md, tailoring.md,
-                         cover_letters.md
+                         cover_letters.md, applications.md
 ```
 
 ## Prerequisites
@@ -231,7 +245,7 @@ npm install
 npm run dev
 ```
 
-Open <http://127.0.0.1:5173>. The pre-flight check should show five green ticks once Ollama is running and you
+Open <http://127.0.0.1:5173> and choose **Pre-flight check** in the menu. It should show five green ticks once Ollama is running and you
 have clicked **Run test prompt**. Then open **Resume profile** and upload your resume. Reading it with a 7B model
 on a laptop usually takes one to three minutes.
 
@@ -332,7 +346,7 @@ resume or profile. Everything else at runtime stays on `localhost`. Installing d
 
 ## Known limitations
 
-- There is no application tracking yet (Phase 7).
+- Tracker reminders (deadlines, follow-ups, interviews) show only inside the app; there are no notifications.
 - Cover letters are checked word by word, not for meaning, and employer details come only from the listing. Read
   every letter before approving it. See [docs/cover_letters.md](docs/cover_letters.md).
 - Tailored resumes are checked word by word, not for meaning: always read the changes you accept. Proposed wording
@@ -364,6 +378,6 @@ resume or profile. Everything else at runtime stays on `localhost`. Installing d
 | 4 | Job requirement analysis and deterministic, explainable match scoring | **Done** |
 | 5 | Tailored resume generation with claim validation, versioning, comparison, DOCX download | **Done** |
 | 6 | Cover-letter drafts with claim checks, editing, approval and DOCX download | **Done** |
-| 7 | Application tracker and dashboard statistics | Next |
-| 8 | Polish, accessibility, expanded tests, clean-install verification | Planned |
+| 7 | Application tracker and dashboard statistics | **Done** |
+| 8 | Polish, accessibility, expanded tests, clean-install verification | Next |
 | 9 | Optional: scheduled discovery, notifications, local embeddings, Docker | Later |

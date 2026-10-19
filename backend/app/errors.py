@@ -32,10 +32,12 @@ class AppError(Exception):
         hint: str | None = None,
         code: str | None = None,
         status_code: int | None = None,
+        details: list[dict] | None = None,
     ) -> None:
         super().__init__(message)
         self.message = message
         self.hint = hint
+        self.details = details or []
         if code:
             self.code = code
         if status_code:
@@ -55,7 +57,10 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def _app_error(_request: Request, exc: AppError) -> JSONResponse:
         logger.info("app_error code=%s status=%s", exc.code, exc.status_code)
-        return JSONResponse(status_code=exc.status_code, content=_body(exc.code, exc.message, exc.hint))
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=_body(exc.code, exc.message, exc.hint, getattr(exc, "details", None)),
+        )
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:

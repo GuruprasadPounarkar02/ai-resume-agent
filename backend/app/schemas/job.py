@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.schemas.application import ApplicationRef
 from app.schemas.match import MatchSummary
 
 UserState = Literal["new", "shortlisted", "dismissed"]
@@ -120,6 +121,8 @@ class JobOut(BaseModel):
     also_listed_on: list[DuplicateListing] = Field(default_factory=list)
     # None when there's no profile to match against yet.
     match: MatchSummary | None = None
+    # Set when you're tracking an application for this job (kept separate from user_state).
+    application: ApplicationRef | None = None
 
 
 class JobDetail(JobOut):

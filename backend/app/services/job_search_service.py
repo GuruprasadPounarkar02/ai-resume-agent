@@ -49,8 +49,8 @@ from app.schemas.job import (
     SourceRunOut,
 )
 from app.schemas.settings import JobPreferences
+from app.services import application_service, match_service
 from app.services import job_normalizer as norm
-from app.services import match_service
 from app.services.job_sources import (
     SOURCE_IDS,
     CheckNotSupported,
@@ -584,6 +584,7 @@ def to_out(job: Job, sources: dict[str, JobSource], duplicates: list[Job], today
 def to_detail(job: Job, sources: dict[str, JobSource], db: Session, today: date) -> JobDetail:
     duplicates = job_repository.duplicates_of(db, [job.id])
     base = to_out(job, sources, duplicates, today)
+    base.application = application_service.refs_for_jobs(db, [job]).get(job.id)
     source = sources.get(job.source)
     return JobDetail(
         **base.model_dump(),
@@ -618,10 +619,12 @@ def list_jobs(
     for d in job_repository.duplicates_of(db, [r.id for r in rows]):
         dupes.setdefault(d.duplicate_of_id or 0, []).append(d)
     scores = match_service.summaries(db, [r.id for r in rows]) if has_profile else {}
+    tracked = application_service.refs_for_jobs(db, rows)
     items = []
     for r in rows:
         item = to_out(r, sources, dupes.get(r.id, []), today)
         item.match = scores.get(r.id)
+        item.application = tracked.get(r.id)
         items.append(item)
     return JobListOut(
         has_profile=has_profile,

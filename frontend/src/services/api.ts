@@ -1,9 +1,15 @@
 import type {
   AppSettings,
   ApiErrorBody,
+  ApplicationCreate,
+  ApplicationDetail,
+  ApplicationList,
+  ApplicationListParams,
+  ApplicationUpdate,
   CoverLetterDetail,
   CoverLetterSummary,
   CoverLetterText,
+  Dashboard,
   Health,
   JobCheck,
   JobDetail,
@@ -170,6 +176,15 @@ export const api = {
     }),
   deleteCoverLetter: (id: number) => request<void>(`/api/cover-letters/${id}`, { method: "DELETE" }),
   coverLetterDownloadUrl: (id: number) => `${BASE}/api/cover-letters/${id}/download`,
+  applications: (params: ApplicationListParams = {}) =>
+    request<ApplicationList>(`/api/applications${query(params)}`),
+  application: (id: number) => request<ApplicationDetail>(`/api/applications/${id}`),
+  createApplication: (body: ApplicationCreate) =>
+    request<ApplicationDetail>("/api/applications", { method: "POST", body: JSON.stringify(body) }),
+  updateApplication: (id: number, body: ApplicationUpdate) =>
+    request<ApplicationDetail>(`/api/applications/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteApplication: (id: number) => request<void>(`/api/applications/${id}`, { method: "DELETE" }),
+  dashboard: () => request<Dashboard>("/api/dashboard"),
   jobMatch: (id: number) => request<Match>(`/api/jobs/${id}/match`),
   rematchJob: (id: number, use_ai: boolean) =>
     request<Match>(`/api/jobs/${id}/match`, { method: "POST", body: JSON.stringify({ use_ai }) }),

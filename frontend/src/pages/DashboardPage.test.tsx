@@ -1,8 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
-import { healthOk, json, mockFetch, ollamaDown, ollamaReady } from "../test/fetchMock";
+import { dashboard } from "../test/applicationFixtures";
+import { json, mockFetch, ollamaDown, ollamaReady } from "../test/fetchMock";
 import { DashboardPage } from "./DashboardPage";
 
 const renderPage = () =>
@@ -12,81 +12,58 @@ const renderPage = () =>
     </MemoryRouter>,
   );
 
-const row = (title: string) => screen.getByRole("heading", { name: title }).closest("li")!;
+const tile = (label: string) => screen.getByText(label, { selector: ".stat__label" }).closest("a")!;
 
-describe("DashboardPage", () => {
-  it("shows all checks passing when backend, database and Ollama are ready", async () => {
-    mockFetch({
-      "GET /api/health": () => json(healthOk),
-      "GET /api/health/ollama": () => json(ollamaReady),
-    });
+describe("Dashboard", () => {
+  it("shows job and application numbers", async () => {
+    mockFetch({ "GET /api/dashboard": () => json(dashboard()), "GET /api/health/ollama": () => json(ollamaReady) });
     renderPage();
-
-    expect(await screen.findByText("4 of 5 checks passing")).toBeInTheDocument();
-    expect(within(row("Backend")).getByRole("img", { name: "Working" })).toBeInTheDocument();
-    expect(within(row("Local model")).getByText("llama3.2:3b is installed.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run test prompt" })).toBeEnabled();
+    await screen.findByText("Jobs found");
+    expect(within(tile("Jobs found")).getByText("48")).toBeInTheDocument();
+    expect(within(tile("New this week")).getByText("12")).toBeInTheDocument();
+    expect(within(tile("Applied")).getByText("3")).toBeInTheDocument();
+    expect(tile("Interviews")).toHaveAttribute("href", "/applications?status=interview");
+    expect(within(tile("Tracked")).getByText("3 still open")).toBeInTheDocument();
+    expect(screen.queryByText(/local AI isn't ready/)).not.toBeInTheDocument();
   });
 
-  it("runs the test prompt and shows the model's reply", async () => {
-    const { calls } = mockFetch({
-      "GET /api/health": () => json(healthOk),
-      "GET /api/health/ollama": () => json(ollamaReady),
-      "POST /api/health/ollama/test": () => json({ model: "llama3.2:3b", reply: "Hello from Ollama", seconds: 1.42 }),
-    });
+  it("lists what's coming up and recent activity", async () => {
+    mockFetch({ "GET /api/dashboard": () => json(dashboard()), "GET /api/health/ollama": () => json(ollamaReady) });
     renderPage();
-
-    await userEvent.click(await screen.findByRole("button", { name: "Run test prompt" }));
-    expect(await screen.findByText("Hello from Ollama")).toBeInTheDocument();
-    expect(screen.getByText("5 of 5 checks passing")).toBeInTheDocument();
-    expect(calls.some((c) => c.key === "POST /api/health/ollama/test")).toBe(true);
+    const upcoming = await screen.findByRole("region", { name: "Coming up" });
+    const interview = within(upcoming).getByRole("link", { name: /Graduate Python Developer/ }).closest("li")!;
+    expect(within(interview).getByText(/14:30/)).toBeInTheDocument();
+    expect(within(upcoming).getByText(/overdue/)).toBeInTheDocument();
+    const activity = screen.getByRole("region", { name: "Recent activity" });
+    expect(within(activity).getByRole("link", { name: /now Interview/ })).toHaveAttribute("href", "/applications/3");
+    const pipeline = screen.getByRole("region", { name: "Applications by stage" });
+    expect(within(pipeline).getByRole("link", { name: /Rejected/ })).toHaveAttribute("href", "/applications?status=rejected");
   });
 
-  it("explains how to start Ollama when it is not running", async () => {
+  it("guides a new user and flags the local AI", async () => {
     mockFetch({
-      "GET /api/health": () => json(healthOk),
+      "GET /api/dashboard": () =>
+        json(
+          dashboard({
+            has_profile: false,
+            jobs: { total: 0, new_this_week: 0, shortlisted: 0 },
+            applications: { ...dashboard().applications, tracked: 0, submitted: 0, interviews: 0, active: 0 },
+            upcoming: [],
+            activity: [],
+          }),
+        ),
       "GET /api/health/ollama": () => json(ollamaDown),
     });
     renderPage();
-
-    const ollamaRow = row("Ollama");
-    expect(await within(ollamaRow).findByRole("img", { name: "Not working" })).toBeInTheDocument();
-    expect(within(ollamaRow).getByText(/ollama serve/)).toBeInTheDocument();
-    expect(within(row("Local model")).getByText("Waiting for Ollama.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run test prompt" })).toBeDisabled();
+    expect(await screen.findByRole("heading", { name: "Getting started" })).toBeInTheDocument();
+    expect(await screen.findByText(/local AI isn't ready/)).toBeInTheDocument();
+    expect(screen.getByText(/Nothing yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Applications by stage" })).not.toBeInTheDocument();
   });
 
-  it("shows a clear error when the backend is not running", async () => {
-    mockFetch({}); // every request fails like a refused connection
+  it("shows an error with a retry", async () => {
+    mockFetch({ "GET /api/health/ollama": () => json(ollamaReady) });
     renderPage();
-
-    const backendRow = row("Backend");
-    expect(await within(backendRow).findByText("Can't reach the CareerPilot backend.")).toBeInTheDocument();
-    expect(within(backendRow).getByText(/uvicorn app\.main:app/)).toBeInTheDocument();
-    expect(within(row("Database")).getByText("Waiting for the backend.")).toBeInTheDocument();
-    expect(screen.getByText("0 of 5 checks passing")).toBeInTheDocument();
-  });
-
-  it("shows the backend's error message when the test prompt fails", async () => {
-    mockFetch({
-      "GET /api/health": () => json(healthOk),
-      "GET /api/health/ollama": () => json(ollamaReady),
-      "POST /api/health/ollama/test": () =>
-        json(
-          {
-            error: {
-              code: "llm_timeout",
-              message: "The local model did not respond within 120 seconds.",
-              hint: "Try again, use a smaller model, or raise OLLAMA_TIMEOUT_SECONDS.",
-            },
-          },
-          504,
-        ),
-    });
-    renderPage();
-
-    await userEvent.click(await screen.findByRole("button", { name: "Run test prompt" }));
-    expect(await screen.findByText(/did not respond within 120 seconds/)).toBeInTheDocument();
-    expect(screen.getByText(/OLLAMA_TIMEOUT_SECONDS/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Try again|Retry/ })).toBeInTheDocument();
   });
 });

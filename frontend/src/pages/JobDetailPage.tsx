@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ErrorNotice } from "../components/ErrorNotice";
+import { ApplicationPanel } from "../components/ApplicationPanel";
 import { CoverLetterPanel } from "../components/CoverLetterPanel";
 import { MatchPanel } from "../components/MatchPanel";
 import { TailorPanel } from "../components/TailorPanel";
@@ -194,6 +195,7 @@ export function JobDetailPage() {
             <p className="field__help">CareerPilot never submits applications. You apply on the original site.</p>
           </section>
 
+          <ApplicationPanel jobId={job.id} application={job.application ?? null} />
           <TailorPanel jobId={job.id} />
           <CoverLetterPanel jobId={job.id} />
 
