@@ -75,6 +75,7 @@ Current tables:
 | `job_matches` | The latest match result per job (score, components, skill evidence, checks, reasons) and a fingerprint of its inputs, so stale scores are recomputed automatically |
 
 | `resume_versions` | One row per tailored resume: target job, version number, profile snapshot, proposed changes with accept/reject decisions and checker results, omissions, status (draft / approved), generated DOCX reference |
+| `cover_letters` | One row per cover letter: target job, optional tailored resume it was based on, version number, greeting / body / closing / signature, the generated body (to show whether you edited it), sentences taken out and why, the evidence it is checked against (resume text, listing text, skills, allowed names, education level), status (draft / approved), generated DOCX reference |
 
 `jobs.requirements` holds what the listing asks for (read with rules, optionally with the local model), with a
 hash of the description it was read from.
@@ -171,6 +172,22 @@ approve ──► DOCX written to data/generated (0600) ──► download
 ```
 
 The master resume, its file and the profile are never written by this flow. See [tailoring.md](tailoring.md).
+
+## Cover letters (Phase 6)
+
+```
+profile (or approved tailored resume) + job match ──► gather_evidence
+    relevant bullets, first point of each role, resume lines proving required skills, facts, studies
+listing ──► role, employer, "About us" sentences, responsibilities, skills (wrapped as untrusted data)
+local model ──► greeting + paragraphs (LLMCoverLetter schema)
+letter_checker.check_sentence ──► failing sentences taken out (stored with reasons)
+                              ──► cover_letters row (text + the evidence used for checking)
+edit (PATCH) ──► check_letter re-run on every read ──► issues: placeholder / unsupported / style
+approve ──► blocked by placeholders; unsupported needs confirmation ──► render_letter_docx ──► data/generated (0600)
+```
+
+The template path (`use_ai: false`) builds the same letter structure from evidence with no model involved. See
+[cover_letters.md](cover_letters.md).
 
 ## Frontend
 

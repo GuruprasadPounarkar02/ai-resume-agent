@@ -94,3 +94,62 @@ def client_factory(settings: Settings) -> Iterator[Callable[[LLMService], TestCl
 @pytest.fixture
 def client(client_factory) -> TestClient:
     return client_factory()
+
+
+@pytest.fixture
+def make_client(tmp_path):
+    """A client with one job (Harbour Analytics) and, by default, the fictional candidate's profile."""
+    from app.models import CandidateProfile, Job, Resume
+    from tests.tailoring_fixtures import JOB_DESCRIPTION, RESUME_TEXT, profile
+
+    clients: list[TestClient] = []
+
+    def factory(*, with_profile=True, **llm_kwargs) -> TestClient:
+        settings = Settings(_env_file=None, data_dir=tmp_path / "data", ollama_model="test-model")
+        llm = make_llm(models=["test-model"], **llm_kwargs)
+        client = TestClient(create_app(settings, llm_service=llm))
+        client.__enter__()
+        clients.append(client)
+        db = client.app.state.session_factory()
+        db.add(
+            Job(
+                source="greenhouse",
+                source_job_id="1",
+                title="Graduate Python Developer",
+                company="Harbour Analytics",
+                location="London, United Kingdom",
+                country="United Kingdom",
+                work_mode="hybrid",
+                experience_level="graduate",
+                description=JOB_DESCRIPTION,
+                dedup_key="k1",
+                tags=[],
+                visa_mentions=[],
+            )
+        )
+        if with_profile:
+            resume = Resume(
+                original_filename="cv.pdf",
+                stored_filename="x.pdf",
+                file_type="pdf",
+                size_bytes=1,
+                sha256="a",
+                extracted_text=RESUME_TEXT,
+                is_master=True,
+                parse_status="parsed",
+            )
+            db.add(resume)
+            db.flush()
+            db.add(
+                CandidateProfile(
+                    source_resume_id=resume.id, status="confirmed", data=profile().model_dump(mode="json")
+                )
+            )
+        db.commit()
+        db.close()
+        client.settings = settings  # type: ignore[attr-defined]
+        return client
+
+    yield factory
+    for c in clients:
+        c.__exit__(None, None, None)

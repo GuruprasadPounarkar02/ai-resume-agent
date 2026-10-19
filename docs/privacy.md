@@ -6,8 +6,8 @@ CareerPilot processes personal documents, so it is designed to keep them on your
 
 | Operation | Where it runs | Network use |
 | --- | --- | --- |
-| AI inference (resume reading, job requirement reading, resume rewording) | Ollama on your computer | `localhost` only |
-| Tailored resume DOCX files | `backend/data/generated/` | None |
+| AI inference (resume reading, job requirement reading, resume rewording, cover letter drafts) | Ollama on your computer | `localhost` only |
+| Tailored resume and cover letter DOCX files | `backend/data/generated/` | None |
 | Match scores | Backend on your computer (plain code, no AI) | None |
 | Resume parsing, scoring, document generation | Backend on your computer | None |
 | Storage (database, uploads, generated files) | `backend/data/` on your disk | None |
@@ -55,6 +55,16 @@ resume entry, the job title and the names of the skills that entry already shows
 the summary it receives your profile facts. Generated DOCX files are stored under random names with owner-only
 permissions in `backend/data/generated/` and are deleted when you delete the version. Logs record counts and
 timings, not resume text.
+
+## Cover letters
+
+Cover letters are drafted on your computer. The local model receives your profile facts (name, headline, education,
+role and project names, confirmed skills), up to about ten lines from your resume, and a short summary of the job
+listing (role, employer, a few "About us" sentences, responsibilities and skill names). Your contact details are not
+sent to the model; they're added to the DOCX by the app. Each letter stores a copy of the resume and listing text it
+is checked against, in the local database. CareerPilot doesn't look up employers online and never sends a letter
+anywhere. DOCX files follow the same rules as tailored resumes, and are deleted when you delete the letter. Logs
+record counts and timings, not letter text.
 
 ## Logging
 

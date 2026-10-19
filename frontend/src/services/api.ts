@@ -1,6 +1,9 @@
 import type {
   AppSettings,
   ApiErrorBody,
+  CoverLetterDetail,
+  CoverLetterSummary,
+  CoverLetterText,
   Health,
   JobCheck,
   JobDetail,
@@ -150,6 +153,23 @@ export const api = {
     request<ResumeVersionDetail>(`/api/resume-versions/${id}/approve`, { method: "POST" }),
   deleteResumeVersion: (id: number) => request<void>(`/api/resume-versions/${id}`, { method: "DELETE" }),
   resumeVersionDownloadUrl: (id: number) => `${BASE}/api/resume-versions/${id}/download`,
+  createCoverLetter: (jobId: number, use_ai = true) =>
+    request<CoverLetterDetail>(`/api/jobs/${jobId}/cover-letter`, {
+      method: "POST",
+      body: JSON.stringify({ use_ai }),
+    }),
+  coverLetters: (jobId?: number) =>
+    request<CoverLetterSummary[]>(`/api/cover-letters${jobId ? `?job_id=${jobId}` : ""}`),
+  coverLetter: (id: number) => request<CoverLetterDetail>(`/api/cover-letters/${id}`),
+  saveCoverLetter: (id: number, text: CoverLetterText) =>
+    request<CoverLetterDetail>(`/api/cover-letters/${id}`, { method: "PATCH", body: JSON.stringify(text) }),
+  approveCoverLetter: (id: number, confirm_unsupported = false) =>
+    request<CoverLetterDetail>(`/api/cover-letters/${id}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ confirm_unsupported }),
+    }),
+  deleteCoverLetter: (id: number) => request<void>(`/api/cover-letters/${id}`, { method: "DELETE" }),
+  coverLetterDownloadUrl: (id: number) => `${BASE}/api/cover-letters/${id}/download`,
   jobMatch: (id: number) => request<Match>(`/api/jobs/${id}/match`),
   rematchJob: (id: number, use_ai: boolean) =>
     request<Match>(`/api/jobs/${id}/match`, { method: "POST", body: JSON.stringify({ use_ai }) }),

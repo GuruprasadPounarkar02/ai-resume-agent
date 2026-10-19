@@ -1,5 +1,7 @@
 import { Route, Routes } from "react-router-dom";
 import { AppLayout } from "./layouts/AppLayout";
+import { CoverLetterPage } from "./pages/CoverLetterPage";
+import { CoverLettersPage } from "./pages/CoverLettersPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { JobDetailPage } from "./pages/JobDetailPage";
 import { JobsPage } from "./pages/JobsPage";
@@ -29,6 +31,8 @@ export function App() {
         <Route path="jobs/:id" element={<JobDetailPage />} />
         <Route path="tailored" element={<TailoredResumesPage />} />
         <Route path="tailored/:id" element={<ResumeVersionPage />} />
+        <Route path="letters" element={<CoverLettersPage />} />
+        <Route path="letters/:id" element={<CoverLetterPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>

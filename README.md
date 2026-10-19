@@ -5,11 +5,12 @@ graduate and junior roles, explains how well you match each one, and drafts trut
 for you to review. All AI runs on your own computer through [Ollama](https://ollama.com) — no OpenAI, Anthropic or other
 paid AI API is used.
 
-> **Status: Phases 1–5 are complete.** The foundation (backend, database, local-AI checks, settings, web interface),
+> **Status: Phases 1–6 are complete.** The foundation (backend, database, local-AI checks, settings, web interface),
 > resume management (upload, text extraction, AI profile extraction with evidence checks, review and correction),
 > job discovery (six real job sources, normalisation, de-duplication, filters, freshness checks), explainable job
-> matching and truthful tailored resumes (claim-checked rewording, versioning, comparison, ATS check, DOCX) run and
-> are tested. Cover letters and application tracking are not built yet — see [Roadmap](#roadmap).
+> matching, truthful tailored resumes (claim-checked rewording, versioning, comparison, ATS check, DOCX) and
+> claim-checked cover letters (drafting, editing, approval, DOCX) run and are tested. Application tracking is not
+> built yet — see [Roadmap](#roadmap).
 
 ## The problem
 
@@ -76,6 +77,15 @@ the repetitive parts while keeping you in control: it never invents experience, 
   read the ATS check (keyword coverage, headings, contact details, dates, bullets, repetition, and whether the DOCX
   reads back cleanly), then **Approve** and download a plain, single-column DOCX. Every version is kept; your master
   resume is never changed. Details: [docs/tailoring.md](docs/tailoring.md).
+- **Cover letters** — on any job, **Draft cover letter** has your local model write a letter from your resume
+  evidence (or your approved tailored resume) and what the listing says about the role. Every sentence is checked:
+  any that claims a skill, number, leadership role, name or degree your resume doesn't show is taken out and listed,
+  so you can add it back in your own words if it's true. Without the model, **Start from a template** builds a plain
+  letter from the same facts with `[placeholders]` for you to fill in. Edit the letter in the app; the checks re-run
+  when you save, and the page shows which required skills the letter mentions. **Approve** (blocked while
+  placeholders remain, and needing your confirmation for any unmatched sentence) creates a plain DOCX; **Copy text**
+  is there for application forms. CareerPilot never sends anything. Details:
+  [docs/cover_letters.md](docs/cover_letters.md).
 - **Settings** — choose target countries, role levels (graduate, fresher, junior, entry-level, internship), job titles,
   work modes, keywords, a minimum match score and the match score weights; turn job sources on or off, see whether their keys are set and how
   many requests were used today, and add the companies whose Greenhouse or Lever careers pages to search. Saved in
@@ -133,16 +143,19 @@ backend/
     config.py            settings from environment / backend/.env
     database.py          engine, sessions, migrations, DB health
     errors.py            error shape and handlers
-    api/                 health.py, settings.py, resumes.py, profiles.py, jobs.py, resume_versions.py, deps.py
-    models/              app_setting.py, resume.py, candidate.py, job.py, match.py, resume_version.py
+    api/                 health.py, settings.py, resumes.py, profiles.py, jobs.py, resume_versions.py,
+                         cover_letters.py, deps.py
+    models/              app_setting.py, resume.py, candidate.py, job.py, match.py, resume_version.py,
+                         cover_letter.py
     repositories/        settings, resume, candidate and job data access
-    schemas/             settings.py, resume.py, candidate.py, job.py, match.py, tailoring.py (Pydantic models)
+    schemas/             settings.py, resume.py, candidate.py, job.py, match.py, tailoring.py, cover_letter.py
+                         (Pydantic models)
     services/            llm_service.py, resume_parser.py, resume_sections.py (rule-based reading),
                          profile_extractor.py, resume_service.py,
                          job_sources/ (one adapter per site), job_normalizer.py, job_search_service.py,
                          job_requirements.py, matching.py (scoring), match_service.py, preferences.py,
                          tailoring.py, claim_validator.py, resume_docx.py, ats_checker.py,
-                         resume_version_service.py
+                         resume_version_service.py, letter_checker.py, cover_letter_service.py
     utils/               security.py (upload checks, safe storage), text_processing.py, timeutil.py
   alembic/               migrations
   tests/                 pytest suite (Ollama is faked)
@@ -152,14 +165,15 @@ backend/
 frontend/
   src/
     pages/               DashboardPage, ResumeProfilePage, JobsPage, JobDetailPage, ResumeVersionPage,
-                         TailoredResumesPage, SettingsPage (+ tests)
+                         TailoredResumesPage, CoverLetterPage, CoverLettersPage, SettingsPage (+ tests)
     components/          FileDrop, ProfileEditor, SkillsEditor, JobCard, MatchPanel, ScoreBadge, TailorPanel,
-                         ChangeCard, ResumePreview, AtsReportView, JobSourcesPanel, …
+                         ChangeCard, ResumePreview, AtsReportView, CoverLetterPanel, JobSourcesPanel, …
     services/api.ts      typed API client
     hooks/useApi.ts      loading / error / reload state
     layouts/AppLayout.tsx
     types/api.ts
-docs/                    architecture.md, privacy.md, setup.md, job_sources.md, matching.md, tailoring.md
+docs/                    architecture.md, privacy.md, setup.md, job_sources.md, matching.md, tailoring.md,
+                         cover_letters.md
 ```
 
 ## Prerequisites
@@ -318,7 +332,9 @@ resume or profile. Everything else at runtime stays on `localhost`. Installing d
 
 ## Known limitations
 
-- There is no cover-letter writing or application tracking yet (Phases 6–7).
+- There is no application tracking yet (Phase 7).
+- Cover letters are checked word by word, not for meaning, and employer details come only from the listing. Read
+  every letter before approving it. See [docs/cover_letters.md](docs/cover_letters.md).
 - Tailored resumes are checked word by word, not for meaning: always read the changes you accept. Proposed wording
   can't be edited inside the app yet; edit the downloaded DOCX instead.
 - Match scores compare skills by name and depend on what a listing states; extracts and short listings give little
@@ -347,7 +363,7 @@ resume or profile. Everything else at runtime stays on `localhost`. Installing d
 | 3 | Job discovery from six real, permitted sources; normalisation; de-duplication; search, filters, freshness | **Done** |
 | 4 | Job requirement analysis and deterministic, explainable match scoring | **Done** |
 | 5 | Tailored resume generation with claim validation, versioning, comparison, DOCX download | **Done** |
-| 6 | Cover-letter drafts with editing and DOCX download | Next |
-| 7 | Application tracker and dashboard statistics | Planned |
+| 6 | Cover-letter drafts with claim checks, editing, approval and DOCX download | **Done** |
+| 7 | Application tracker and dashboard statistics | Next |
 | 8 | Polish, accessibility, expanded tests, clean-install verification | Planned |
 | 9 | Optional: scheduled discovery, notifications, local embeddings, Docker | Later |

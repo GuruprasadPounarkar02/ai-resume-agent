@@ -121,3 +121,56 @@ def render_docx(doc: ResumeDocument, *, title: str = "Resume") -> bytes:
     buffer = io.BytesIO()
     document.save(buffer)
     return buffer.getvalue()
+
+
+def render_letter_docx(
+    *,
+    name: str,
+    contact: list[str],
+    date_text: str,
+    recipient: list[str],
+    greeting: str,
+    paragraphs: list[str],
+    closing: str,
+    signature: str,
+) -> bytes:
+    """A plain one-page business letter. No letterhead graphics, tables or text boxes."""
+    document = Document()
+    section = document.sections[0]
+    section.page_height, section.page_width = Cm(29.7), Cm(21.0)
+    for side in ("left_margin", "right_margin"):
+        setattr(section, side, Cm(2.2))
+    section.top_margin = section.bottom_margin = Cm(2.0)
+
+    normal = document.styles["Normal"]
+    normal.font.name = FONT
+    normal.font.size = Pt(11)
+    normal.font.color.rgb = INK
+    normal.element.rPr.rFonts.set(qn("w:eastAsia"), FONT)
+    normal.paragraph_format.space_after = Pt(8)
+    normal.paragraph_format.line_spacing = 1.1
+    document.core_properties.author = name
+    document.core_properties.title = "Cover letter"
+    document.core_properties.comments = "Created with CareerPilot AI"
+
+    head = document.add_paragraph()
+    r = head.add_run(name)
+    r.bold = True
+    r.font.size = Pt(14)
+    r.font.color.rgb = ACCENT
+    _spacing(head, after=0)
+    if contact:
+        _spacing(document.add_paragraph(" | ".join(contact)), after=14)
+    _spacing(document.add_paragraph(date_text), after=10)
+    for i, line in enumerate(recipient):
+        p = document.add_paragraph(line)
+        _spacing(p, after=10 if i == len(recipient) - 1 else 0)
+    document.add_paragraph(greeting)
+    for text in paragraphs:
+        document.add_paragraph(text)
+    _spacing(document.add_paragraph(closing), before=4, after=2)
+    document.add_paragraph(signature)
+
+    buffer = io.BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()

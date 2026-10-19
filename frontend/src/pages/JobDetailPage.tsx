@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ErrorNotice } from "../components/ErrorNotice";
+import { CoverLetterPanel } from "../components/CoverLetterPanel";
 import { MatchPanel } from "../components/MatchPanel";
 import { TailorPanel } from "../components/TailorPanel";
 import { toApiError, useApi } from "../hooks/useApi";
@@ -194,6 +195,7 @@ export function JobDetailPage() {
           </section>
 
           <TailorPanel jobId={job.id} />
+          <CoverLetterPanel jobId={job.id} />
 
           <section className="panel" aria-labelledby="facts-heading">
             <h2 id="facts-heading">Details</h2>

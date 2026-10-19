@@ -2,70 +2,10 @@ from __future__ import annotations
 
 import io
 
-import pytest
 from docx import Document
-from fastapi.testclient import TestClient
 
-from app.config import Settings
-from app.main import create_app
-from app.models import CandidateProfile, Job, Resume
-from tests.conftest import make_llm
-from tests.tailoring_fixtures import JOB_DESCRIPTION, RESUME_TEXT, profile, replies
-
-
-@pytest.fixture
-def make_client(tmp_path):
-    clients: list[TestClient] = []
-
-    def factory(*, with_profile=True, **llm_kwargs) -> TestClient:
-        settings = Settings(_env_file=None, data_dir=tmp_path / "data", ollama_model="test-model")
-        llm = make_llm(models=["test-model"], **llm_kwargs)
-        client = TestClient(create_app(settings, llm_service=llm))
-        client.__enter__()
-        clients.append(client)
-        db = client.app.state.session_factory()
-        db.add(
-            Job(
-                source="greenhouse",
-                source_job_id="1",
-                title="Graduate Python Developer",
-                company="Harbour Analytics",
-                location="London, United Kingdom",
-                country="United Kingdom",
-                work_mode="hybrid",
-                experience_level="graduate",
-                description=JOB_DESCRIPTION,
-                dedup_key="k1",
-                tags=[],
-                visa_mentions=[],
-            )
-        )
-        if with_profile:
-            resume = Resume(
-                original_filename="cv.pdf",
-                stored_filename="x.pdf",
-                file_type="pdf",
-                size_bytes=1,
-                sha256="a",
-                extracted_text=RESUME_TEXT,
-                is_master=True,
-                parse_status="parsed",
-            )
-            db.add(resume)
-            db.flush()
-            db.add(
-                CandidateProfile(
-                    source_resume_id=resume.id, status="confirmed", data=profile().model_dump(mode="json")
-                )
-            )
-        db.commit()
-        db.close()
-        client.settings = settings  # type: ignore[attr-defined]
-        return client
-
-    yield factory
-    for c in clients:
-        c.__exit__(None, None, None)
+from app.models import CandidateProfile, Resume
+from tests.tailoring_fixtures import RESUME_TEXT, profile, replies
 
 
 def create(client, **body):

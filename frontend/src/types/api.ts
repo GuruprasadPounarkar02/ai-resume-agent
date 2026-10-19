@@ -568,3 +568,48 @@ export interface ResumeVersionDetail extends ResumeVersionSummary {
   profile_changed_since: boolean;
   based_on_profile_at: string | null;
 }
+
+// ----------------------------------------------------------------------------- cover letters
+
+export interface LetterIssue {
+  sentence: string;
+  kind: "unsupported" | "placeholder" | "style";
+  message: string;
+}
+
+export interface CoverLetterSummary {
+  id: number;
+  job_id: number | null;
+  job_title: string;
+  company: string;
+  version: number;
+  status: "draft" | "approved";
+  method: "ai" | "template";
+  model: string | null;
+  resume_version_id: number | null;
+  word_count: number;
+  created_at: string;
+  updated_at: string;
+  approved_at: string | null;
+}
+
+export interface CoverLetterDetail extends CoverLetterSummary {
+  greeting: string;
+  body: string;
+  closing: string;
+  signature: string;
+  contact: string[];
+  issues: LetterIssue[];
+  removed: { sentence: string; reasons: string[] }[];
+  coverage: { mentioned: string[]; not_mentioned: string[] };
+  edited: boolean;
+  generation_note: string;
+  employer_note: string;
+}
+
+export interface CoverLetterText {
+  greeting: string;
+  body: string;
+  closing: string;
+  signature: string;
+}
