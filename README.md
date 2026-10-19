@@ -5,11 +5,11 @@ graduate and junior roles, explains how well you match each one, and drafts trut
 for you to review. All AI runs on your own computer through [Ollama](https://ollama.com) — no OpenAI, Anthropic or other
 paid AI API is used.
 
-> **Status: Phases 1–4 are complete.** The foundation (backend, database, local-AI checks, settings, web interface),
+> **Status: Phases 1–5 are complete.** The foundation (backend, database, local-AI checks, settings, web interface),
 > resume management (upload, text extraction, AI profile extraction with evidence checks, review and correction),
-> job discovery (six real job sources, normalisation, de-duplication, filters, freshness checks) and explainable
-> job matching run and are tested. Tailored resumes, cover letters and application tracking are not built yet — see
-> [Roadmap](#roadmap).
+> job discovery (six real job sources, normalisation, de-duplication, filters, freshness checks), explainable job
+> matching and truthful tailored resumes (claim-checked rewording, versioning, comparison, ATS check, DOCX) run and
+> are tested. Cover letters and application tracking are not built yet — see [Roadmap](#roadmap).
 
 ## The problem
 
@@ -66,6 +66,16 @@ the repetitive parts while keeping you in control: it never invents experience, 
   comes from text trying to instruct the model) is discarded. Sort jobs by best match and hide scores below your
   minimum. The score measures overlap with the listing, not your chance of being hired. Details:
   [docs/matching.md](docs/matching.md).
+- **Tailored resumes** — on any job, **Create tailored resume** builds a version of your resume for that job:
+  skills the job asks for move to the front, the most relevant projects and bullet points move up, sections are
+  reordered for the role, and your local model rewords relevant bullets and drafts a short summary. Every
+  suggestion is checked against your resume: anything that adds a number, a skill the entry doesn't show, a
+  leadership claim, a new name or a higher degree is **blocked** and your original wording is kept. Unconfirmed
+  skills are left out. Each change shows the original and proposed wording, why, the job requirement and your
+  evidence, and you switch changes on or off one by one. Preview the tailored and master resumes side by side,
+  read the ATS check (keyword coverage, headings, contact details, dates, bullets, repetition, and whether the DOCX
+  reads back cleanly), then **Approve** and download a plain, single-column DOCX. Every version is kept; your master
+  resume is never changed. Details: [docs/tailoring.md](docs/tailoring.md).
 - **Settings** — choose target countries, role levels (graduate, fresher, junior, entry-level, internship), job titles,
   work modes, keywords, a minimum match score and the match score weights; turn job sources on or off, see whether their keys are set and how
   many requests were used today, and add the companies whose Greenhouse or Lever careers pages to search. Saved in
@@ -76,7 +86,7 @@ the repetitive parts while keeping you in control: it never invents experience, 
   contents.
 - **Consistent, safe errors** — every API error has the same shape with a user-friendly message and hint; stack traces
   and submitted values are never sent to the browser.
-- **Tests** — 208 backend tests and 44 frontend tests, none of which need a real model or internet access. Job
+- **Tests** — 224 backend tests and 55 frontend tests, none of which need a real model or internet access. Job
   sources are tested against recorded-shape fixture responses.
 
 ## Architecture
@@ -123,14 +133,16 @@ backend/
     config.py            settings from environment / backend/.env
     database.py          engine, sessions, migrations, DB health
     errors.py            error shape and handlers
-    api/                 health.py, settings.py, resumes.py, profiles.py, jobs.py, deps.py
-    models/              app_setting.py, resume.py, candidate.py, job.py, match.py
+    api/                 health.py, settings.py, resumes.py, profiles.py, jobs.py, resume_versions.py, deps.py
+    models/              app_setting.py, resume.py, candidate.py, job.py, match.py, resume_version.py
     repositories/        settings, resume, candidate and job data access
-    schemas/             settings.py, resume.py, candidate.py, job.py, match.py (Pydantic models)
+    schemas/             settings.py, resume.py, candidate.py, job.py, match.py, tailoring.py (Pydantic models)
     services/            llm_service.py, resume_parser.py, resume_sections.py (rule-based reading),
                          profile_extractor.py, resume_service.py,
                          job_sources/ (one adapter per site), job_normalizer.py, job_search_service.py,
-                         job_requirements.py, matching.py (scoring), match_service.py, preferences.py
+                         job_requirements.py, matching.py (scoring), match_service.py, preferences.py,
+                         tailoring.py, claim_validator.py, resume_docx.py, ats_checker.py,
+                         resume_version_service.py
     utils/               security.py (upload checks, safe storage), text_processing.py, timeutil.py
   alembic/               migrations
   tests/                 pytest suite (Ollama is faked)
@@ -139,13 +151,15 @@ backend/
   .env.example
 frontend/
   src/
-    pages/               DashboardPage, ResumeProfilePage, JobsPage, JobDetailPage, SettingsPage (+ tests)
-    components/          FileDrop, ProfileEditor, SkillsEditor, JobCard, MatchPanel, ScoreBadge, JobSourcesPanel, …
+    pages/               DashboardPage, ResumeProfilePage, JobsPage, JobDetailPage, ResumeVersionPage,
+                         TailoredResumesPage, SettingsPage (+ tests)
+    components/          FileDrop, ProfileEditor, SkillsEditor, JobCard, MatchPanel, ScoreBadge, TailorPanel,
+                         ChangeCard, ResumePreview, AtsReportView, JobSourcesPanel, …
     services/api.ts      typed API client
     hooks/useApi.ts      loading / error / reload state
     layouts/AppLayout.tsx
     types/api.ts
-docs/                    architecture.md, privacy.md, setup.md, job_sources.md, matching.md
+docs/                    architecture.md, privacy.md, setup.md, job_sources.md, matching.md, tailoring.md
 ```
 
 ## Prerequisites
@@ -261,7 +275,7 @@ need.
 ```bash
 # backend (with the virtual environment active)
 cd backend
-pytest                 # 208 tests; the real-Ollama test is skipped
+pytest                 # 224 tests; the real-Ollama test is skipped
 ruff check .
 ruff format --check .
 
@@ -270,7 +284,7 @@ RUN_OLLAMA_TESTS=1 pytest -m ollama          # PowerShell: $env:RUN_OLLAMA_TESTS
 
 # frontend
 cd frontend
-npm test               # 44 tests
+npm test               # 55 tests
 npm run typecheck
 npm run build
 ```
@@ -304,7 +318,9 @@ resume or profile. Everything else at runtime stays on `localhost`. Installing d
 
 ## Known limitations
 
-- There is no resume tailoring or cover-letter writing yet (Phases 5–6).
+- There is no cover-letter writing or application tracking yet (Phases 6–7).
+- Tailored resumes are checked word by word, not for meaning: always read the changes you accept. Proposed wording
+  can't be edited inside the app yet; edit the downloaded DOCX instead.
 - Match scores compare skills by name and depend on what a listing states; extracts and short listings give little
   to compare (each score shows its confidence). See the limitations in [docs/matching.md](docs/matching.md).
 - Job coverage depends on the sources: without Adzuna and Reed keys, UK and India coverage comes mainly from the
@@ -330,8 +346,8 @@ resume or profile. Everything else at runtime stays on `localhost`. Installing d
 | 2 | Resume upload (PDF/DOCX), text extraction, structured profile with evidence checks, review and correction | **Done** |
 | 3 | Job discovery from six real, permitted sources; normalisation; de-duplication; search, filters, freshness | **Done** |
 | 4 | Job requirement analysis and deterministic, explainable match scoring | **Done** |
-| 5 | Tailored resume generation with claim validation, versioning, comparison, DOCX download | Next |
-| 6 | Cover-letter drafts with editing and DOCX download | Planned |
+| 5 | Tailored resume generation with claim validation, versioning, comparison, DOCX download | **Done** |
+| 6 | Cover-letter drafts with editing and DOCX download | Next |
 | 7 | Application tracker and dashboard statistics | Planned |
 | 8 | Polish, accessibility, expanded tests, clean-install verification | Planned |
 | 9 | Optional: scheduled discovery, notifications, local embeddings, Docker | Later |

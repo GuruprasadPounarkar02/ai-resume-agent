@@ -4,7 +4,9 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { JobDetailPage } from "./pages/JobDetailPage";
 import { JobsPage } from "./pages/JobsPage";
 import { ResumeProfilePage } from "./pages/ResumeProfilePage";
+import { ResumeVersionPage } from "./pages/ResumeVersionPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { TailoredResumesPage } from "./pages/TailoredResumesPage";
 
 function NotFound() {
   return (
@@ -25,6 +27,8 @@ export function App() {
         <Route path="profile" element={<ResumeProfilePage />} />
         <Route path="jobs" element={<JobsPage />} />
         <Route path="jobs/:id" element={<JobDetailPage />} />
+        <Route path="tailored" element={<TailoredResumesPage />} />
+        <Route path="tailored/:id" element={<ResumeVersionPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>

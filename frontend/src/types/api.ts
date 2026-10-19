@@ -476,3 +476,95 @@ export interface Match {
   profile_updated_at: string | null;
   computed_at: string;
 }
+
+// ---------------------------------------------------------------- tailored resumes
+
+export type ChangeKind = "summary" | "bullet" | "bullet_order" | "skills_order" | "projects_order" | "section_order";
+
+export interface ResumeChange {
+  id: string;
+  kind: ChangeKind;
+  section: string;
+  target: (string | number)[];
+  original: string;
+  proposed: string;
+  original_order: unknown[];
+  proposed_order: unknown[];
+  reason: string;
+  requirement: string;
+  evidence: string;
+  accepted: boolean;
+  problems: string[];
+  warnings: string[];
+}
+
+export interface SkillGroup {
+  label: string;
+  skills: string[];
+}
+
+export interface DocEntry {
+  title: string;
+  subtitle: string;
+  dates: string;
+  location: string;
+  lines: string[];
+  bullets: string[];
+}
+
+export interface DocSection {
+  key: string;
+  heading: string;
+  text: string;
+  groups: SkillGroup[];
+  entries: DocEntry[];
+  items: string[];
+}
+
+export interface ResumeDocument {
+  name: string;
+  headline: string;
+  contact: string[];
+  sections: DocSection[];
+}
+
+export interface AtsCheck {
+  key: string;
+  label: string;
+  status: "pass" | "warn" | "fail";
+  detail: string;
+  items: string[];
+}
+
+export interface AtsReport {
+  checks: AtsCheck[];
+  keywords: { covered: string[]; missing_required: string[]; missing_other: string[]; coverage_percent: number };
+  note: string;
+}
+
+export interface ResumeVersionSummary {
+  id: number;
+  job_id: number | null;
+  job_title: string;
+  company: string;
+  version: number;
+  status: "draft" | "approved";
+  generation: "complete" | "partial";
+  generation_note: string;
+  model: string | null;
+  changes_total: number;
+  changes_accepted: number;
+  keyword_coverage: number;
+  created_at: string;
+  approved_at: string | null;
+}
+
+export interface ResumeVersionDetail extends ResumeVersionSummary {
+  changes: ResumeChange[];
+  omissions: { item: string; reason: string }[];
+  document: ResumeDocument;
+  master_document: ResumeDocument;
+  ats: AtsReport;
+  profile_changed_since: boolean;
+  based_on_profile_at: string | null;
+}

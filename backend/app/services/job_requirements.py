@@ -153,7 +153,7 @@ def _stronger(a: Importance, b: Importance) -> Importance:
 # ----------------------------------------------------------------------------- skills
 
 # Skill names that are also everyday words; they only count when written with a capital.
-_CASE_SENSITIVE = {
+CASE_SENSITIVE_SKILLS = {
     "React",
     "Swift",
     "Rust",
@@ -179,7 +179,7 @@ class _SkillPattern:
 def _skill_patterns(names: list[str]) -> list[_SkillPattern]:
     out = []
     for name in names:
-        if name in _CASE_SENSITIVE:
+        if name in CASE_SENSITIVE_SKILLS:
             pats = tuple(
                 re.compile(rf"(?<![A-Za-z0-9]){re.escape(t)}(?![A-Za-z0-9])") for t in skill_terms(name)
             )

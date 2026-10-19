@@ -5,5 +5,15 @@ from app.models.candidate import CandidateProfile
 from app.models.job import Job, JobSearchRun, JobSourceRequest
 from app.models.match import JobMatch
 from app.models.resume import Resume
+from app.models.resume_version import ResumeVersion
 
-__all__ = ["AppSetting", "CandidateProfile", "Job", "JobMatch", "JobSearchRun", "JobSourceRequest", "Resume"]
+__all__ = [
+    "AppSetting",
+    "CandidateProfile",
+    "Job",
+    "JobMatch",
+    "JobSearchRun",
+    "JobSourceRequest",
+    "Resume",
+    "ResumeVersion",
+]

@@ -19,6 +19,8 @@ import type {
   ProfileData,
   ResumeDetail,
   ResumeSummary,
+  ResumeVersionDetail,
+  ResumeVersionSummary,
   SearchResult,
   SettingsOptions,
   UserState,
@@ -131,6 +133,23 @@ export const api = {
   setJobState: (id: number, user_state: UserState) =>
     request<JobDetail>(`/api/jobs/${id}`, { method: "PATCH", body: JSON.stringify({ user_state }) }),
   checkJob: (id: number) => request<JobCheck>(`/api/jobs/${id}/check`, { method: "POST" }),
+  optimiseResume: (jobId: number, use_ai = true) =>
+    request<ResumeVersionDetail>(`/api/jobs/${jobId}/optimise-resume`, {
+      method: "POST",
+      body: JSON.stringify({ use_ai }),
+    }),
+  resumeVersions: (jobId?: number) =>
+    request<ResumeVersionSummary[]>(`/api/resume-versions${jobId ? `?job_id=${jobId}` : ""}`),
+  resumeVersion: (id: number) => request<ResumeVersionDetail>(`/api/resume-versions/${id}`),
+  decideChanges: (id: number, decisions: Record<string, boolean>) =>
+    request<ResumeVersionDetail>(`/api/resume-versions/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ decisions }),
+    }),
+  approveResumeVersion: (id: number) =>
+    request<ResumeVersionDetail>(`/api/resume-versions/${id}/approve`, { method: "POST" }),
+  deleteResumeVersion: (id: number) => request<void>(`/api/resume-versions/${id}`, { method: "DELETE" }),
+  resumeVersionDownloadUrl: (id: number) => `${BASE}/api/resume-versions/${id}/download`,
   jobMatch: (id: number) => request<Match>(`/api/jobs/${id}/match`),
   rematchJob: (id: number, use_ai: boolean) =>
     request<Match>(`/api/jobs/${id}/match`, { method: "POST", body: JSON.stringify({ use_ai }) }),

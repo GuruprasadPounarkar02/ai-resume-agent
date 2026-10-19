@@ -6,7 +6,8 @@ CareerPilot processes personal documents, so it is designed to keep them on your
 
 | Operation | Where it runs | Network use |
 | --- | --- | --- |
-| AI inference (resume reading, job requirement reading) | Ollama on your computer | `localhost` only |
+| AI inference (resume reading, job requirement reading, resume rewording) | Ollama on your computer | `localhost` only |
+| Tailored resume DOCX files | `backend/data/generated/` | None |
 | Match scores | Backend on your computer (plain code, no AI) | None |
 | Resume parsing, scoring, document generation | Backend on your computer | None |
 | Storage (database, uploads, generated files) | `backend/data/` on your disk | None |
@@ -46,6 +47,14 @@ address. Job listings you retrieve are stored in your local database together wi
 Match scores are calculated on your computer from your saved profile and the stored job listings; nothing about
 them is sent anywhere. Right-to-work, sponsorship and clearance requirements are only quoted from listings and
 marked "check yourself": CareerPilot never asks for or stores your immigration or right-to-work status.
+
+## Tailored resumes
+
+Tailored resumes are built on your computer. The local model receives only the bullet points of the relevant
+resume entry, the job title and the names of the skills that entry already shows (never the job description). For
+the summary it receives your profile facts. Generated DOCX files are stored under random names with owner-only
+permissions in `backend/data/generated/` and are deleted when you delete the version. Logs record counts and
+timings, not resume text.
 
 ## Logging
 

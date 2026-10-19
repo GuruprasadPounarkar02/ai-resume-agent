@@ -4,6 +4,7 @@ const NAV = [
   { to: "/", label: "Pre-flight check", end: true },
   { to: "/profile", label: "Resume profile", end: false },
   { to: "/jobs", label: "Jobs", end: false },
+  { to: "/tailored", label: "Tailored resumes", end: false },
   { to: "/settings", label: "Settings", end: false },
 ];
 

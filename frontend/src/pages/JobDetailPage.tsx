@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { MatchPanel } from "../components/MatchPanel";
+import { TailorPanel } from "../components/TailorPanel";
 import { toApiError, useApi } from "../hooks/useApi";
 import { api, type ApiError } from "../services/api";
 import type { JobCheck, JobDetail, UserState } from "../types/api";
@@ -191,6 +192,8 @@ export function JobDetailPage() {
             </div>
             <p className="field__help">CareerPilot never submits applications. You apply on the original site.</p>
           </section>
+
+          <TailorPanel jobId={job.id} />
 
           <section className="panel" aria-labelledby="facts-heading">
             <h2 id="facts-heading">Details</h2>

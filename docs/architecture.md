@@ -74,10 +74,12 @@ Current tables:
 | `job_source_requests` | Every request made to a source, used for rate limits (minimum interval per query, daily cap per source) |
 | `job_matches` | The latest match result per job (score, components, skill evidence, checks, reasons) and a fingerprint of its inputs, so stale scores are recomputed automatically |
 
+| `resume_versions` | One row per tailored resume: target job, version number, profile snapshot, proposed changes with accept/reject decisions and checker results, omissions, status (draft / approved), generated DOCX reference |
+
 `jobs.requirements` holds what the listing asks for (read with rules, optionally with the local model), with a
 hash of the description it was read from.
 
-Resume versions, cover letters and applications are added in later phases alongside the features that use
+Cover letters and applications are added in later phases alongside the features that use
 them.
 
 ## Resume pipeline (Phase 2)
@@ -154,6 +156,21 @@ both ───────────► matching.compute_match             com
 ```
 
 No model output is ever used as a score. See [matching.md](matching.md).
+
+## Tailored resumes (Phase 5)
+
+```
+profile snapshot + job match ──► tailoring.plan_changes
+    relevance (job skills × weights)  → skills / projects / bullets / sections order changes (no model)
+    local model, entry by entry       → bullet rewrites, summary draft (job text never sent)
+    claim_validator                   → block new numbers, skills, names, leadership claims, degrees
+                                 ──► resume_versions row (snapshot + changes + omissions)
+review: accept/reject ──► tailoring.assemble(snapshot, accepted changes) ──► ResumeDocument
+                       ──► resume_docx.render_docx ──► read back with resume_parser ──► ats_checker
+approve ──► DOCX written to data/generated (0600) ──► download
+```
+
+The master resume, its file and the profile are never written by this flow. See [tailoring.md](tailoring.md).
 
 ## Frontend
 
