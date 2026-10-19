@@ -5,10 +5,11 @@ graduate and junior roles, explains how well you match each one, and drafts trut
 for you to review. All AI runs on your own computer through [Ollama](https://ollama.com) — no OpenAI, Anthropic or other
 paid AI API is used.
 
-> **Status: Phases 1–3 are complete.** The foundation (backend, database, local-AI checks, settings, web interface),
-> resume management (upload, text extraction, AI profile extraction with evidence checks, review and correction) and
-> job discovery (six real job sources, normalisation, de-duplication, filters, freshness checks) run and are tested.
-> Matching, tailoring, cover letters and application tracking are not built yet — see [Roadmap](#roadmap).
+> **Status: Phases 1–4 are complete.** The foundation (backend, database, local-AI checks, settings, web interface),
+> resume management (upload, text extraction, AI profile extraction with evidence checks, review and correction),
+> job discovery (six real job sources, normalisation, de-duplication, filters, freshness checks) and explainable
+> job matching run and are tested. Tailored resumes, cover letters and application tracking are not built yet — see
+> [Roadmap](#roadmap).
 
 ## The problem
 
@@ -53,8 +54,20 @@ the repetitive parts while keeping you in control: it never invents experience, 
   Filter by your countries, level, work mode, source and posting date; shortlist or dismiss jobs (with undo); open a
   job to read the full description; and **Apply** on the original site. CareerPilot never applies for you. Details:
   [docs/job_sources.md](docs/job_sources.md).
+- **Job matching** — every job gets a **match score from 0 to 100**, calculated by plain code (no AI) from facts it
+  shows you: which of the listing's skills your resume shows (with the resume line and the listing sentence),
+  which are only partly shown (a related skill, or one you confirmed yourself), and which have no evidence in your
+  profile. That last group is never treated as proof you lack them. The score is skills 40% + experience and projects 30% +
+  role and level 20% + location and work mode 10%; you can change the weights in Settings, and every job shows how
+  its points add up. Degree level, years of experience, right to work, clearance and language requirements are
+  listed separately as checks (met / partly met / not met / unknown / check yourself) and are never folded into
+  the number. Each match ends with reasons and suggested next steps. Requirements are read with rules; **Read
+  requirements with AI** lets your local model find more, and anything it suggests that isn't in the listing (or
+  comes from text trying to instruct the model) is discarded. Sort jobs by best match and hide scores below your
+  minimum. The score measures overlap with the listing, not your chance of being hired. Details:
+  [docs/matching.md](docs/matching.md).
 - **Settings** — choose target countries, role levels (graduate, fresher, junior, entry-level, internship), job titles,
-  work modes, keywords and a minimum match score; turn job sources on or off, see whether their keys are set and how
+  work modes, keywords, a minimum match score and the match score weights; turn job sources on or off, see whether their keys are set and how
   many requests were used today, and add the companies whose Greenhouse or Lever careers pages to search. Saved in
   the local database (API keys stay in `backend/.env`).
 - **Local LLM service** — one module (`backend/app/services/llm_service.py`) handles all model calls: availability
@@ -63,7 +76,7 @@ the repetitive parts while keeping you in control: it never invents experience, 
   contents.
 - **Consistent, safe errors** — every API error has the same shape with a user-friendly message and hint; stack traces
   and submitted values are never sent to the browser.
-- **Tests** — 180 backend tests and 37 frontend tests, none of which need a real model or internet access. Job
+- **Tests** — 208 backend tests and 44 frontend tests, none of which need a real model or internet access. Job
   sources are tested against recorded-shape fixture responses.
 
 ## Architecture
@@ -111,12 +124,13 @@ backend/
     database.py          engine, sessions, migrations, DB health
     errors.py            error shape and handlers
     api/                 health.py, settings.py, resumes.py, profiles.py, jobs.py, deps.py
-    models/              app_setting.py, resume.py, candidate.py, job.py
+    models/              app_setting.py, resume.py, candidate.py, job.py, match.py
     repositories/        settings, resume, candidate and job data access
-    schemas/             settings.py, resume.py, candidate.py, job.py (Pydantic models)
+    schemas/             settings.py, resume.py, candidate.py, job.py, match.py (Pydantic models)
     services/            llm_service.py, resume_parser.py, resume_sections.py (rule-based reading),
                          profile_extractor.py, resume_service.py,
-                         job_sources/ (one adapter per site), job_normalizer.py, job_search_service.py
+                         job_sources/ (one adapter per site), job_normalizer.py, job_search_service.py,
+                         job_requirements.py, matching.py (scoring), match_service.py, preferences.py
     utils/               security.py (upload checks, safe storage), text_processing.py, timeutil.py
   alembic/               migrations
   tests/                 pytest suite (Ollama is faked)
@@ -126,12 +140,12 @@ backend/
 frontend/
   src/
     pages/               DashboardPage, ResumeProfilePage, JobsPage, JobDetailPage, SettingsPage (+ tests)
-    components/          FileDrop, ProfileEditor, SkillsEditor, JobCard, SearchSummary, JobSourcesPanel, …
+    components/          FileDrop, ProfileEditor, SkillsEditor, JobCard, MatchPanel, ScoreBadge, JobSourcesPanel, …
     services/api.ts      typed API client
     hooks/useApi.ts      loading / error / reload state
     layouts/AppLayout.tsx
     types/api.ts
-docs/                    architecture.md, privacy.md, setup.md, job_sources.md
+docs/                    architecture.md, privacy.md, setup.md, job_sources.md, matching.md
 ```
 
 ## Prerequisites
@@ -247,7 +261,7 @@ need.
 ```bash
 # backend (with the virtual environment active)
 cd backend
-pytest                 # 180 tests; the real-Ollama test is skipped
+pytest                 # 208 tests; the real-Ollama test is skipped
 ruff check .
 ruff format --check .
 
@@ -256,7 +270,7 @@ RUN_OLLAMA_TESTS=1 pytest -m ollama          # PowerShell: $env:RUN_OLLAMA_TESTS
 
 # frontend
 cd frontend
-npm test               # 37 tests
+npm test               # 44 tests
 npm run typecheck
 npm run build
 ```
@@ -290,8 +304,9 @@ resume or profile. Everything else at runtime stays on `localhost`. Installing d
 
 ## Known limitations
 
-- There is no matching or tailoring yet (Phases 4–5). Jobs are filtered by title and level, not yet scored
-  against your resume.
+- There is no resume tailoring or cover-letter writing yet (Phases 5–6).
+- Match scores compare skills by name and depend on what a listing states; extracts and short listings give little
+  to compare (each score shows its confidence). See the limitations in [docs/matching.md](docs/matching.md).
 - Job coverage depends on the sources: without Adzuna and Reed keys, UK and India coverage comes mainly from the
   company boards you add. LinkedIn, Indeed and Glassdoor are not used because they don't allow it.
 - Adzuna and Reed search results include only a description extract; open the listing (or, for Reed, use
@@ -304,7 +319,7 @@ resume or profile. Everything else at runtime stays on `localhost`. Installing d
 - Reading a resume is done in one request; if you close the tab while it runs, start it again.
 - Ollama settings come from `.env`; changing the model needs a backend restart.
 - The first request after Ollama starts can be slow while the model loads into memory.
-- Match scores (Phase 4) will show resume-to-job relevance, not the probability of being hired.
+- Match scores show resume-to-job relevance, not the probability of being hired.
 - No tool can guarantee passing every applicant tracking system (ATS); generated resumes must always be reviewed.
 
 ## Roadmap
@@ -314,8 +329,8 @@ resume or profile. Everything else at runtime stays on `localhost`. Installing d
 | 1 | Foundation: FastAPI, SQLite + Alembic, Ollama checks, settings, React app, tests, docs | **Done** |
 | 2 | Resume upload (PDF/DOCX), text extraction, structured profile with evidence checks, review and correction | **Done** |
 | 3 | Job discovery from six real, permitted sources; normalisation; de-duplication; search, filters, freshness | **Done** |
-| 4 | Job requirement analysis and deterministic, explainable match scoring | Next |
-| 5 | Tailored resume generation with claim validation, versioning, comparison, DOCX download | Planned |
+| 4 | Job requirement analysis and deterministic, explainable match scoring | **Done** |
+| 5 | Tailored resume generation with claim validation, versioning, comparison, DOCX download | Next |
 | 6 | Cover-letter drafts with editing and DOCX download | Planned |
 | 7 | Application tracker and dashboard statistics | Planned |
 | 8 | Polish, accessibility, expanded tests, clean-install verification | Planned |

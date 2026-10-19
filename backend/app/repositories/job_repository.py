@@ -7,7 +7,7 @@ from datetime import date, datetime
 from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import Job, JobSearchRun, JobSourceRequest
+from app.models import Job, JobMatch, JobSearchRun, JobSourceRequest
 
 
 @dataclass
@@ -21,7 +21,8 @@ class JobFilters:
     include_closed: bool = False
     posted_after: datetime | None = None
     found_after: datetime | None = None
-    sort: str = "posted"  # posted | found
+    sort: str = "posted"  # posted | found | match
+    min_score: int | None = None
 
 
 def _country_clause(countries: list[str]):
@@ -69,6 +70,10 @@ def _filtered(filters: JobFilters, today: date, *, skip: str = "") -> Select:
         )
     if filters.found_after:
         stmt = stmt.where(Job.first_seen_at >= filters.found_after)
+    if filters.min_score is not None:
+        stmt = stmt.where(
+            Job.id.in_(select(JobMatch.job_id).where(JobMatch.overall_score >= filters.min_score))
+        )
     return stmt
 
 
@@ -79,6 +84,13 @@ def list_jobs(
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     if filters.sort == "found":
         order = (Job.first_seen_at.desc(), Job.id.desc())
+    elif filters.sort == "match":
+        stmt = stmt.outerjoin(JobMatch, JobMatch.job_id == Job.id)
+        order = (
+            func.coalesce(JobMatch.overall_score, -1).desc(),
+            func.coalesce(Job.posted_at, Job.first_seen_at).desc(),
+            Job.id.desc(),
+        )
     else:
         order = (func.coalesce(Job.posted_at, Job.first_seen_at).desc(), Job.id.desc())
     rows = db.scalars(stmt.order_by(*order).limit(limit).offset(offset))

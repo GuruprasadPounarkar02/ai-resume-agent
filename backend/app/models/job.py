@@ -82,6 +82,9 @@ class Job(Base):
     duplicate_of_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    # What the listing asks for (JobRequirements), and a hash of the description it was read from.
+    requirements: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    requirements_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # new | shortlisted | dismissed — set by the user
     user_state: Mapped[str] = mapped_column(String(15), nullable=False, default="new")
 

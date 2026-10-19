@@ -16,9 +16,10 @@ const prefs: JobPreferences = {
   min_match_score: 50,
 };
 
-const settings = (p: JobPreferences): AppSettings => ({
+const settings = (p: JobPreferences, w = { skills: 40, experience: 30, role_fit: 20, location: 10 }): AppSettings => ({
   ollama: { base_url: "http://localhost:11434", model: "llama3.2:3b", timeout_seconds: 120, note: "" },
   job_preferences: p,
+  match_weights: w,
   max_upload_size_mb: 10,
   environment: "development",
 });
@@ -30,7 +31,9 @@ const options = {
   countries: ["United Kingdom", "India", "Germany"],
 };
 
-function setup(save?: (body: { job_preferences: JobPreferences }) => Response) {
+function setup(
+  save?: (body: { job_preferences: JobPreferences; match_weights?: Record<string, number> }) => Response,
+) {
   const mocks = mockFetch({
     "GET /api/settings": () => json(settings(prefs)),
     "GET /api/settings/options": () => json(options),
@@ -42,7 +45,7 @@ function setup(save?: (body: { job_preferences: JobPreferences }) => Response) {
     },
     "PUT /api/settings": (init) => {
       const body = JSON.parse(String(init?.body));
-      return save ? save(body) : json(settings(body.job_preferences));
+      return save ? save(body) : json(settings(body.job_preferences, body.match_weights));
     },
   });
   render(
@@ -54,6 +57,28 @@ function setup(save?: (body: { job_preferences: JobPreferences }) => Response) {
 }
 
 describe("SettingsPage", () => {
+  it("edits the match score weights, which must add up to 100", async () => {
+    const user = userEvent.setup();
+    const { calls } = setup();
+    const skills = await screen.findByLabelText("Skills");
+    await user.clear(skills);
+    await user.type(skills, "50");
+    expect(screen.getByText("Total: 110% — must be 100%")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save preferences" })).toBeDisabled();
+
+    const location = screen.getByLabelText("Location and work mode");
+    await user.clear(location);
+    await user.type(location, "0");
+    expect(screen.getByText("Total: 100%")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save preferences" }));
+    expect(await screen.findByText("Preferences saved")).toBeInTheDocument();
+    const saved = calls.find((c) => c.key === "PUT /api/settings")!.body as { match_weights: Record<string, number> };
+    expect(saved.match_weights).toEqual({ skills: 50, experience: 30, role_fit: 20, location: 0 });
+
+    await user.click(screen.getByRole("button", { name: "Reset to 40 / 30 / 20 / 10" }));
+    expect(screen.getByLabelText("Skills")).toHaveValue(40);
+  });
+
   it("shows job sources with key status and saves source choices", async () => {
     const user = userEvent.setup();
     const { calls } = setup();

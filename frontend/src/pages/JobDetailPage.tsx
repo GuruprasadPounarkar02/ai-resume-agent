@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ErrorNotice } from "../components/ErrorNotice";
+import { MatchPanel } from "../components/MatchPanel";
 import { toApiError, useApi } from "../hooks/useApi";
 import { api, type ApiError } from "../services/api";
 import type { JobCheck, JobDetail, UserState } from "../types/api";
@@ -108,6 +109,7 @@ export function JobDetailPage() {
 
       <div className="job-detail__grid">
         <div className="job-detail__main">
+          <MatchPanel jobId={job.id} />
           {job.visa_mentions.length > 0 && (
             <section className="panel visa-panel" aria-labelledby="visa-heading">
               <h2 id="visa-heading">What the listing says about visas</h2>

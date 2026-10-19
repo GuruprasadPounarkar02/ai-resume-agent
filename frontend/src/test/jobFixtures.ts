@@ -1,4 +1,4 @@
-import type { Job, JobDetail, JobList, JobSource, JobSources, SearchResult } from "../types/api";
+import type { Job, JobDetail, JobList, JobSource, JobSources, Match, MatchSummary, SearchResult } from "../types/api";
 
 export const jobSource = (overrides: Partial<JobSource> = {}): JobSource => ({
   id: "remotive",
@@ -70,6 +70,7 @@ export const job = (overrides: Partial<Job> = {}): Job => ({
   description_preview: "Join our platform team.",
   has_visa_mention: false,
   also_listed_on: [],
+  match: null,
   ...overrides,
 });
 
@@ -91,6 +92,7 @@ export const jobDetail = (overrides: Partial<JobDetail> = {}): JobDetail => ({
 });
 
 export const jobList = (items: Job[], overrides: Partial<JobList> = {}): JobList => ({
+  has_profile: false,
   items,
   total: items.length,
   limit: 30,
@@ -142,5 +144,115 @@ export const searchResult = (overrides: Partial<SearchResult> = {}): SearchResul
       closed_count: 0,
     },
   ],
+  ...overrides,
+});
+
+export const matchSummary = (overrides: Partial<MatchSummary> = {}): MatchSummary => ({
+  overall_score: 82,
+  confirmed: 4,
+  skills_total: 5,
+  required_total: 3,
+  required_confirmed: 3,
+  has_unmet: false,
+  needs_check: false,
+  confidence: "medium",
+  ...overrides,
+});
+
+export const match = (overrides: Partial<Match> = {}): Match => ({
+  job_id: 1,
+  overall_score: 74,
+  components: [
+    { key: "skills", label: "Skills", score: 80, weight: 40, points: 32, explanation: "You have 3 of the 4 skills.", neutral: false },
+    { key: "experience", label: "Experience and projects", score: 60, weight: 30, points: 18, explanation: "2 appear in your experience.", neutral: false },
+    { key: "role_fit", label: "Role and level", score: 85, weight: 20, points: 17, explanation: "The title matches.", neutral: false },
+    { key: "location", label: "Location and work mode", score: 70, weight: 10, points: 7, explanation: "United Kingdom is one of your countries.", neutral: false },
+  ],
+  counts: { skills_total: 4, confirmed: 2, partial: 1, no_evidence: 1, required_total: 3, required_confirmed: 2 },
+  skills: [
+    {
+      name: "Python",
+      importance: "required",
+      status: "confirmed",
+      reason: "In your resume (Experience).",
+      evidence: "Built REST services with Python",
+      evidence_section: "Experience",
+      via: null,
+      listing_quote: "Strong Python skills",
+    },
+    {
+      name: "SQL",
+      importance: "required",
+      status: "confirmed",
+      reason: "Shown by PostgreSQL in your resume.",
+      evidence: "Stored data in PostgreSQL",
+      evidence_section: "Projects",
+      via: "PostgreSQL",
+      listing_quote: "Experience with SQL",
+    },
+    {
+      name: "MySQL",
+      importance: "preferred",
+      status: "partial",
+      reason: "Related: your resume shows PostgreSQL.",
+      evidence: null,
+      evidence_section: null,
+      via: "PostgreSQL",
+      listing_quote: "MySQL is a plus",
+    },
+    {
+      name: "Kubernetes",
+      importance: "required",
+      status: "no_evidence",
+      reason: "Not found in your profile or resume. That doesn't mean you don't have it.",
+      evidence: null,
+      evidence_section: null,
+      via: null,
+      listing_quote: "Kubernetes in production",
+    },
+  ],
+  eligibility: [
+    {
+      kind: "experience",
+      status: "unmet",
+      importance: "required",
+      requirement: "5+ years of experience",
+      detail: "Your profile shows about 4 months of work experience.",
+    },
+    {
+      kind: "work_authorisation",
+      status: "check",
+      importance: "required",
+      requirement: "You must have the right to work in the UK.",
+      detail: "CareerPilot doesn't know or store your right-to-work status. Read this before applying.",
+    },
+  ],
+  reasons: ["Gap: Kubernetes is required and not in your profile."],
+  actions: ["If you have used Kubernetes, add it to your profile with a resume line that shows where."],
+  confidence: "medium",
+  confidence_note: "Requirements were read with rules only.",
+  requirements: {
+    skills: [],
+    years_required: 5,
+    years_quote: "5+ years of experience",
+    years_importance: "required",
+    education: [],
+    certifications: [],
+    work_authorisation: [],
+    location: [],
+    languages: [],
+    responsibilities: ["Build APIs"],
+    other: [],
+    listing_language: "en",
+    method: "rules",
+    model: null,
+    extracted_at: "2026-10-19T10:00:00Z",
+    ai_discarded: 0,
+  },
+  has_unmet: true,
+  needs_check: true,
+  candidate_experience_months: 4,
+  profile_updated_at: "2026-10-19T09:00:00Z",
+  computed_at: "2026-10-19T10:00:00Z",
   ...overrides,
 });

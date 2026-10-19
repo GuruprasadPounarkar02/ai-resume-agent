@@ -72,8 +72,12 @@ Current tables:
 | `jobs` | One row per listing per source (`source` + `source_job_id` unique): normalised fields, plain-text description, quoted visa mentions, links, posted / first seen / last seen / last checked dates, status, `dedup_key`, `duplicate_of_id`, and the user's state (new, shortlisted, dismissed) |
 | `job_search_runs` | One row per source per search: status, message, queries, counts |
 | `job_source_requests` | Every request made to a source, used for rate limits (minimum interval per query, daily cap per source) |
+| `job_matches` | The latest match result per job (score, components, skill evidence, checks, reasons) and a fingerprint of its inputs, so stale scores are recomputed automatically |
 
-Matches, resume versions, cover letters and applications are added in later phases alongside the features that use
+`jobs.requirements` holds what the listing asks for (read with rules, optionally with the local model), with a
+hash of the description it was read from.
+
+Resume versions, cover letters and applications are added in later phases alongside the features that use
 them.
 
 ## Resume pipeline (Phase 2)
@@ -132,6 +136,24 @@ Search now ──► plan        per source, from your preferences: roles × cou
 
 Adapters (`services/job_sources/*.py`) contain only HTTP and field mapping and never touch the database. See
 [job_sources.md](job_sources.md) for each source's API, terms and limits.
+
+## Matching (Phase 4)
+
+```
+job description ──► job_requirements.extract_rules   sections + sentences → skills (required / preferred /
+                                                      mentioned, with the quoted sentence), years, degree level,
+                                                      certifications, right to work, location, languages
+               ──► (optional) extract_with_ai + merge_ai   model suggestions kept only if found in a sentence of
+                                                      the listing that isn't an instruction; adds, never removes
+profile + resume ─► matching.Candidate               skill evidence (section, line), implied and related skills,
+                                                      months of experience, highest degree
+both ───────────► matching.compute_match             component scores 0-100 × configurable weights, eligibility
+                                                      checks kept separate, reasons, actions, confidence
+               ──► match_service                      cached in job_matches by input fingerprint; refreshed on
+                                                      list/detail requests and after each search
+```
+
+No model output is ever used as a score. See [matching.md](matching.md).
 
 ## Frontend
 

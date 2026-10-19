@@ -50,6 +50,7 @@ from app.schemas.job import (
 )
 from app.schemas.settings import JobPreferences
 from app.services import job_normalizer as norm
+from app.services import match_service
 from app.services.job_sources import (
     SOURCE_IDS,
     CheckNotSupported,
@@ -605,12 +606,26 @@ def list_jobs(
     db: Session, sources: dict[str, JobSource], filters: JobFilters, limit: int, offset: int
 ) -> JobListOut:
     today = utcnow().date()
+    has_profile = match_service.context(db) is not None
+    if has_profile:
+        match_service.ensure_scores(db)
+    else:
+        filters.min_score = None
+        if filters.sort == "match":
+            filters.sort = "posted"
     rows, total = job_repository.list_jobs(db, filters, today, limit, offset)
     dupes: dict[int, list[Job]] = {}
     for d in job_repository.duplicates_of(db, [r.id for r in rows]):
         dupes.setdefault(d.duplicate_of_id or 0, []).append(d)
+    scores = match_service.summaries(db, [r.id for r in rows]) if has_profile else {}
+    items = []
+    for r in rows:
+        item = to_out(r, sources, dupes.get(r.id, []), today)
+        item.match = scores.get(r.id)
+        items.append(item)
     return JobListOut(
-        items=[to_out(r, sources, dupes.get(r.id, []), today) for r in rows],
+        has_profile=has_profile,
+        items=items,
         total=total,
         limit=limit,
         offset=offset,

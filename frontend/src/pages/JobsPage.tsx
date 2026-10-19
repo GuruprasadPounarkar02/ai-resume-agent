@@ -16,6 +16,7 @@ const MY_COUNTRIES = "__mine__";
 
 type Filters = Required<Pick<JobListParams, "q" | "level" | "work_mode" | "source" | "state" | "sort">> & {
   country: string;
+  hide_low: boolean;
   include_closed: boolean;
   posted_within_days: number;
   found_since_run: string;
@@ -28,7 +29,8 @@ const DEFAULT_FILTERS: Filters = {
   work_mode: "",
   source: "",
   state: "active",
-  sort: "posted",
+  sort: "match",
+  hide_low: true,
   include_closed: false,
   posted_within_days: 0,
   found_since_run: "",
@@ -42,10 +44,12 @@ const STATE_LABELS: Record<Filters["state"], string> = {
   all: "All",
 };
 
-function toParams(f: Filters, offset: number, myCountries: string[]): JobListParams {
+function toParams(f: Filters, offset: number, myCountries: string[], minScore: number): JobListParams {
+  const { hide_low, ...rest } = f;
   return {
-    ...f,
+    ...rest,
     country: f.country === MY_COUNTRIES ? myCountries : f.country,
+    min_score: hide_low && minScore > 0 ? minScore : undefined,
     posted_within_days: f.posted_within_days || undefined,
     found_since_run: f.found_since_run || undefined,
     limit: PAGE_SIZE,
@@ -84,17 +88,22 @@ export function JobsPage() {
   const myCountries = settings.data?.job_preferences.countries ?? null;
   const myCountriesRef = useRef<string[]>([]);
   myCountriesRef.current = myCountries ?? [];
+  const minScore = settings.data?.job_preferences.min_match_score ?? 0;
+  const minScoreRef = useRef(0);
+  minScoreRef.current = minScore;
+  const [hasProfile, setHasProfile] = useState<boolean | null>(null);
 
   const load = useCallback(async (f: Filters, offset: number) => {
     const id = ++requestId.current;
     if (offset === 0) setLoading(true);
     else setLoadingMore(true);
     try {
-      const result = await api.jobs(toParams(f, offset, myCountriesRef.current));
+      const result = await api.jobs(toParams(f, offset, myCountriesRef.current, minScoreRef.current));
       if (id !== requestId.current) return;
       setItems((prev) => (offset === 0 ? result.items : [...prev, ...result.items]));
       setTotal(result.total);
       setFacets(result.facets);
+      setHasProfile(result.has_profile);
       setListError(null);
     } catch (err) {
       if (id === requestId.current) setListError(toApiError(err));
@@ -111,7 +120,7 @@ export function JobsPage() {
   const countriesKey = (myCountries ?? []).join("|");
   useEffect(() => {
     if (countriesReady) void load(filters, 0);
-  }, [filters, load, countriesReady, countriesKey]);
+  }, [filters, load, countriesReady, countriesKey, minScore]);
 
   // Search the text box after the user pauses typing.
   useEffect(() => {
@@ -338,13 +347,24 @@ export function JobsPage() {
             <select
               id="f-sort"
               className="input"
-              value={filters.sort}
+              value={hasProfile === false && filters.sort === "match" ? "posted" : filters.sort}
               onChange={(e) => setFilter("sort", e.target.value as Filters["sort"])}
             >
+              {hasProfile !== false && <option value="match">Best match</option>}
               <option value="posted">Newest posted</option>
               <option value="found">Recently found</option>
             </select>
           </div>
+          {hasProfile && minScore > 0 && (
+            <label className="check-label filters__check">
+              <input
+                type="checkbox"
+                checked={filters.hide_low}
+                onChange={(e) => setFilter("hide_low", e.target.checked)}
+              />
+              Hide scores below {minScore}
+            </label>
+          )}
           <label className="check-label filters__check">
             <input
               type="checkbox"
@@ -359,6 +379,12 @@ export function JobsPage() {
             </button>
           )}
         </form>
+
+        {hasProfile === false && (
+          <p className="notice notice--draft notice__message">
+            Match scores appear once your profile is saved. <Link to="/profile">Go to Resume profile</Link>
+          </p>
+        )}
 
         {filters.found_since_run && (
           <p className="notice notice--success notice__message">
@@ -389,7 +415,17 @@ export function JobsPage() {
           <p className="muted">Loading…</p>
         ) : items.length === 0 ? (
           <div className="empty">
-            {!filtersActive && hiddenElsewhere > 0 ? (
+            {hasProfile && filters.hide_low && minScore > 0 ? (
+              <>
+                <p>
+                  No jobs score {minScore} or more{filtersActive ? " with these filters" : ""}. You can change the
+                  minimum in Settings.
+                </p>
+                <button type="button" className="button button--quiet" onClick={() => setFilter("hide_low", false)}>
+                  Show all scores
+                </button>
+              </>
+            ) : !filtersActive && hiddenElsewhere > 0 ? (
               <>
                 <p>
                   None of your jobs are in your countries yet. {hiddenElsewhere} job{hiddenElsewhere === 1 ? " is" : "s are"}{" "}

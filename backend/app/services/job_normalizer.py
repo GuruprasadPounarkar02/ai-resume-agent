@@ -489,6 +489,17 @@ class RoleMatcher:
         nouns = re.compile(rf"(?<![a-z])({'|'.join(sorted(_ROLE_NOUNS))})(?![a-z])")
         return cls(phrases=phrases, subjects=subjects, nouns=nouns)
 
+    def match_kind(self, title: str) -> str | None:
+        """ "phrase" (a whole role or keyword), "subject" (subject word + role noun) or None."""
+        if not self.phrases and not self.subjects:
+            return None
+        key = _key_part(clean_title(title))
+        if any(p.search(key) for p in self.phrases):
+            return "phrase"
+        if self.nouns.search(key) and any(s.search(key) for s in self.subjects):
+            return "subject"
+        return None
+
     def matches(self, title: str) -> bool:
         if not self.phrases and not self.subjects:
             return True

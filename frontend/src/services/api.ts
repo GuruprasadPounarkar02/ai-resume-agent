@@ -10,6 +10,8 @@ import type {
   JobSearchRequest,
   JobSources,
   JobSourceSettings,
+  Match,
+  MatchWeights,
   OllamaStatus,
   OllamaTestResult,
   ParseResult,
@@ -97,10 +99,10 @@ export const api = {
   ollamaTest: () => request<OllamaTestResult>("/api/health/ollama/test", { method: "POST" }),
   settings: () => request<AppSettings>("/api/settings"),
   settingsOptions: () => request<SettingsOptions>("/api/settings/options"),
-  saveJobPreferences: (job_preferences: JobPreferences) =>
+  saveJobPreferences: (job_preferences: JobPreferences, match_weights?: MatchWeights) =>
     request<AppSettings>("/api/settings", {
       method: "PUT",
-      body: JSON.stringify({ job_preferences }),
+      body: JSON.stringify(match_weights ? { job_preferences, match_weights } : { job_preferences }),
     }),
 
   resumes: () => request<ResumeSummary[]>("/api/resumes"),
@@ -129,6 +131,9 @@ export const api = {
   setJobState: (id: number, user_state: UserState) =>
     request<JobDetail>(`/api/jobs/${id}`, { method: "PATCH", body: JSON.stringify({ user_state }) }),
   checkJob: (id: number) => request<JobCheck>(`/api/jobs/${id}/check`, { method: "POST" }),
+  jobMatch: (id: number) => request<Match>(`/api/jobs/${id}/match`),
+  rematchJob: (id: number, use_ai: boolean) =>
+    request<Match>(`/api/jobs/${id}/match`, { method: "POST", body: JSON.stringify({ use_ai }) }),
   jobSources: () => request<JobSources>("/api/jobs/sources"),
   saveJobSources: (value: JobSourceSettings) =>
     request<JobSources>("/api/jobs/sources", { method: "PUT", body: JSON.stringify(value) }),

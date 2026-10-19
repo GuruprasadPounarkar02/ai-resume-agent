@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { json, mockFetch } from "../test/fetchMock";
-import { job, jobDetail, jobList, jobSources, searchResult } from "../test/jobFixtures";
+import { job, jobDetail, jobList, jobSources, matchSummary, searchResult } from "../test/jobFixtures";
 import { settingsResponse } from "../test/profileFixtures";
 import { JobsPage } from "./JobsPage";
 
@@ -158,6 +158,64 @@ describe("JobsPage", () => {
     expect(await screen.findByText(/None of your jobs are in your countries yet. 3 jobs are in other places/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Show all countries" }));
     expect(screen.getByLabelText("Country")).toHaveValue("");
+  });
+
+  it("shows match scores, sorts by best match and hides low scores by default", async () => {
+    const user = userEvent.setup();
+    mockFetch({
+      ...baseRoutes,
+      "GET /api/jobs": () =>
+        json(
+          jobList(
+            [
+              job({ match: matchSummary() }),
+              job({ id: 2, title: "Junior Python Developer", match: matchSummary({ overall_score: 55, has_unmet: true }) }),
+            ],
+            { has_profile: true },
+          ),
+        ),
+    });
+    renderPage();
+    const first = (await screen.findByRole("link", { name: "Graduate Software Engineer" })).closest("article") as HTMLElement;
+    expect(within(first).getByRole("img", { name: "Match score 82 out of 100, high match" })).toBeInTheDocument();
+    expect(first).toHaveTextContent("4 of 5 skills shown in your resume · 3 of 3 required");
+    const second = screen.getByRole("link", { name: "Junior Python Developer" }).closest("article") as HTMLElement;
+    expect(second).toHaveTextContent("A stated requirement isn't met");
+
+    const urls = () =>
+      (globalThis.fetch as unknown as { mock: { calls: [string][] } }).mock.calls
+        .map((c) => String(c[0]))
+        .filter((u) => u.startsWith("/api/jobs?"));
+    expect(urls()[0]).toContain("sort=match");
+    expect(urls()[0]).toContain("min_score=50");
+    expect(screen.getByLabelText("Sort by")).toHaveValue("match");
+
+    await user.click(screen.getByLabelText("Hide scores below 50"));
+    expect(urls().at(-1)).not.toContain("min_score");
+  });
+
+  it("says when every job scores below the minimum", async () => {
+    const user = userEvent.setup();
+    let call = 0;
+    mockFetch({
+      ...baseRoutes,
+      "GET /api/jobs": () => {
+        call += 1;
+        return json(jobList(call === 1 ? [] : [job({ match: matchSummary({ overall_score: 30 }) })], { has_profile: true }));
+      },
+    });
+    renderPage();
+    expect(await screen.findByText(/No jobs score 50 or more/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show all scores" }));
+    expect(await screen.findByRole("img", { name: /Match score 30/ })).toBeInTheDocument();
+  });
+
+  it("explains that scores need a saved profile", async () => {
+    mockFetch({ ...baseRoutes, "GET /api/jobs": () => json(jobList([job()], { has_profile: false })) });
+    renderPage();
+    expect(await screen.findByText(/Match scores appear once your profile is saved/)).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: /Match score/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Best match" })).not.toBeInTheDocument();
   });
 
   it("shows the backend's error when listing fails", async () => {

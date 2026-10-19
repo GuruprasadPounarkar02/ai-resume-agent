@@ -1,9 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { json, mockFetch } from "../test/fetchMock";
-import { jobDetail } from "../test/jobFixtures";
+import { jobDetail, match } from "../test/jobFixtures";
 import { JobDetailPage } from "./JobDetailPage";
 
 const renderPage = () =>
@@ -84,6 +84,74 @@ describe("JobDetailPage", () => {
     expect(screen.queryByRole("button", { name: "Check if still open" })).not.toBeInTheDocument();
     expect(screen.getByText(/Adzuna can't confirm single jobs/)).toBeInTheDocument();
     expect(screen.getByText("Not given by the source")).toBeInTheDocument();
+  });
+
+  it("explains the match score, evidence and requirements to check", async () => {
+    mockFetch({
+      "GET /api/jobs/1": () => json(jobDetail()),
+      "GET /api/jobs/1/match": () => json(match()),
+    });
+    renderPage();
+    expect(await screen.findByRole("img", { name: "Match score 74 out of 100, medium match" })).toBeInTheDocument();
+    expect(screen.getByText(/not a prediction of being hired/)).toBeInTheDocument();
+    expect(screen.getByText("2 of 4 skills shown in your resume · 2 of 3 required")).toBeInTheDocument();
+
+    const table = screen.getByRole("table", { name: "Score components" });
+    expect(within(table).getByText("You have 3 of the 4 skills.")).toBeInTheDocument();
+    expect(within(table).getByText("74")).toBeInTheDocument();
+
+    expect(screen.getByText("Shown in your resume (2)")).toBeInTheDocument();
+    expect(screen.getByText("Partly shown (1)")).toBeInTheDocument();
+    expect(screen.getByText("No evidence in your profile (1)")).toBeInTheDocument();
+    expect(screen.getByText("Stored data in PostgreSQL")).toBeInTheDocument();
+    expect(screen.getByText(/That doesn't mean you don't have it/)).toBeInTheDocument();
+
+    expect(screen.getByText("Not met")).toBeInTheDocument();
+    expect(screen.getByText("Check yourself")).toBeInTheDocument();
+    expect(screen.getByText(/doesn't know or store your right-to-work status/)).toBeInTheDocument();
+    expect(screen.getByText("Gap: Kubernetes is required and not in your profile.")).toBeInTheDocument();
+  });
+
+  it("reads requirements with AI on request", async () => {
+    const user = userEvent.setup();
+    const { calls } = mockFetch({
+      "GET /api/jobs/1": () => json(jobDetail()),
+      "GET /api/jobs/1/match": () => json(match()),
+      "POST /api/jobs/1/match": () =>
+        json(
+          match({
+            overall_score: 79,
+            requirements: { ...match().requirements, method: "rules+ai", model: "qwen2.5:7b", ai_discarded: 2 },
+          }),
+        ),
+    });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Read requirements with AI" }));
+    expect(await screen.findByRole("img", { name: /Match score 79/ })).toBeInTheDocument();
+    expect(screen.getByText(/read with rules and qwen2.5:7b/)).toBeInTheDocument();
+    expect(screen.getByText(/2 suggestions were left out because they aren't in the listing/)).toBeInTheDocument();
+    expect(calls.find((c) => c.key === "POST /api/jobs/1/match")!.body).toEqual({ use_ai: true });
+    expect(screen.getByRole("button", { name: "Read again with AI" })).toBeInTheDocument();
+  });
+
+  it("explains that scores need a profile", async () => {
+    mockFetch({
+      "GET /api/jobs/1": () => json(jobDetail()),
+      "GET /api/jobs/1/match": () =>
+        json(
+          {
+            error: {
+              code: "no_profile",
+              message: "There's no profile to match jobs against yet.",
+              hint: "Upload your resume on the Resume profile page.",
+            },
+          },
+          409,
+        ),
+    });
+    renderPage();
+    expect(await screen.findByText("There's no profile to match jobs against yet.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to Resume profile" })).toHaveAttribute("href", "/profile");
   });
 
   it("shows a clear message for a job that doesn't exist", async () => {

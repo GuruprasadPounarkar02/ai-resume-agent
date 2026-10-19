@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.schemas.match import MatchSummary
+
 UserState = Literal["new", "shortlisted", "dismissed"]
 ExperienceLevel = Literal["internship", "graduate", "entry_level", "junior", "mid", "senior", "unknown"]
 RunStatus = Literal["ok", "partial", "error", "skipped", "not_configured", "disabled"]
@@ -116,6 +118,8 @@ class JobOut(BaseModel):
     description_preview: str
     has_visa_mention: bool
     also_listed_on: list[DuplicateListing] = Field(default_factory=list)
+    # None when there's no profile to match against yet.
+    match: MatchSummary | None = None
 
 
 class JobDetail(JobOut):
@@ -142,6 +146,8 @@ class JobFacets(BaseModel):
 
 class JobListOut(BaseModel):
     items: list[JobOut]
+    # False until a profile exists; the UI then explains that scores need a profile.
+    has_profile: bool = False
     total: int
     limit: int
     offset: int

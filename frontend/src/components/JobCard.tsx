@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import type { Job, UserState } from "../types/api";
 import { formatAge, formatDay } from "../utils/format";
 import { LEVEL_LABELS, workModeText } from "../utils/jobLabels";
+import { ScoreBadge } from "./ScoreBadge";
 
 interface Props {
   job: Job;
@@ -19,17 +20,37 @@ export function JobCard({ job, busy, onState }: Props) {
 
   return (
     <article className={`job-card${shortlisted ? " job-card--shortlisted" : ""}${closed ? " job-card--closed" : ""}`}>
-      <div className="job-card__head">
-        <h3 className="job-card__title">
-          <Link to={`/jobs/${job.id}`}>{job.title}</Link>
-        </h3>
-        {shortlisted && <span className="badge">Shortlisted</span>}
-        {closed && <span className="badge badge--muted">Closed</span>}
+      <div className="job-card__top">
+        <div>
+          <div className="job-card__head">
+            <h3 className="job-card__title">
+              <Link to={`/jobs/${job.id}`}>{job.title}</Link>
+            </h3>
+            {shortlisted && <span className="badge">Shortlisted</span>}
+            {closed && <span className="badge badge--muted">Closed</span>}
+          </div>
+          <p className="job-card__company">
+            {job.company || "Company not stated"}
+            {place && <span className="job-card__place"> · {place}</span>}
+          </p>
+        </div>
+        {job.match && <ScoreBadge score={job.match.overall_score} />}
       </div>
-      <p className="job-card__company">
-        {job.company || "Company not stated"}
-        {place && <span className="job-card__place"> · {place}</span>}
-      </p>
+      {job.match && (
+        <p className="job-card__match">
+          {job.match.skills_total > 0
+            ? `${job.match.confirmed} of ${job.match.skills_total} ${job.match.skills_total === 1 ? "skill" : "skills"} shown in your resume` +
+              (job.match.required_total
+                ? ` · ${job.match.required_confirmed} of ${job.match.required_total} required`
+                : "")
+            : "No specific skills named in the listing"}
+          {job.match.has_unmet && <span className="job-card__flag"> · A stated requirement isn't met</span>}
+          {!job.match.has_unmet && job.match.needs_check && (
+            <span className="job-card__flag job-card__flag--check"> · Has conditions to check</span>
+          )}
+          {job.match.confidence === "low" && <span className="muted"> · based on little text</span>}
+        </p>
+      )}
 
       <ul className="job-tags" aria-label="Job details">
         <li className={`job-tag job-tag--level-${job.experience_level}`} title={job.level_reason}>

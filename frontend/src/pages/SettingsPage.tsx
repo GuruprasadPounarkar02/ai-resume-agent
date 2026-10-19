@@ -5,7 +5,7 @@ import { JobSourcesPanel } from "../components/JobSourcesPanel";
 import { TagInput } from "../components/TagInput";
 import { toApiError, useApi } from "../hooks/useApi";
 import { api, type ApiError } from "../services/api";
-import type { JobPreferences, RoleLevel, WorkMode } from "../types/api";
+import type { JobPreferences, MatchWeights, RoleLevel, WorkMode } from "../types/api";
 
 const LEVEL_LABELS: Record<RoleLevel, string> = {
   graduate: "Graduate",
@@ -17,6 +17,14 @@ const LEVEL_LABELS: Record<RoleLevel, string> = {
 
 const MODE_LABELS: Record<WorkMode, string> = { remote: "Remote", hybrid: "Hybrid", onsite: "On-site" };
 
+const DEFAULT_WEIGHTS: MatchWeights = { skills: 40, experience: 30, role_fit: 20, location: 10 };
+const WEIGHT_FIELDS: { key: keyof MatchWeights; label: string; help: string }[] = [
+  { key: "skills", label: "Skills", help: "Skills the listing names that your resume shows" },
+  { key: "experience", label: "Experience and projects", help: "Where those skills appear, and years of experience" },
+  { key: "role_fit", label: "Role and level", help: "Job title and seniority against your targets" },
+  { key: "location", label: "Location and work mode", help: "Country, remote region and work mode" },
+];
+
 type SaveState = { phase: "idle" } | { phase: "saving" } | { phase: "saved" } | { phase: "failed"; error: ApiError };
 
 export function SettingsPage() {
@@ -24,11 +32,21 @@ export function SettingsPage() {
   const options = useApi(api.settingsOptions);
   const ollama = useApi(api.ollamaStatus);
   const [prefs, setPrefs] = useState<JobPreferences | null>(null);
+  const [weights, setWeights] = useState<MatchWeights>(DEFAULT_WEIGHTS);
   const [save, setSave] = useState<SaveState>({ phase: "idle" });
 
   useEffect(() => {
-    if (settings.data) setPrefs(settings.data.job_preferences);
+    if (settings.data) {
+      setPrefs(settings.data.job_preferences);
+      if (settings.data.match_weights) setWeights(settings.data.match_weights);
+    }
   }, [settings.data]);
+
+  const weightTotal = weights.skills + weights.experience + weights.role_fit + weights.location;
+  const setWeight = (key: keyof MatchWeights, value: number) => {
+    setWeights((w) => ({ ...w, [key]: Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : 0 }));
+    setSave({ phase: "idle" });
+  };
 
   const update = <K extends keyof JobPreferences>(key: K, value: JobPreferences[K]) => {
     setPrefs((p) => (p ? { ...p, [key]: value } : p));
@@ -37,11 +55,12 @@ export function SettingsPage() {
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!prefs) return;
+    if (!prefs || weightTotal !== 100) return;
     setSave({ phase: "saving" });
     try {
-      const saved = await api.saveJobPreferences(prefs);
+      const saved = await api.saveJobPreferences(prefs, weights);
       setPrefs(saved.job_preferences);
+      if (saved.match_weights) setWeights(saved.match_weights);
       setSave({ phase: "saved" });
     } catch (err) {
       setSave({ phase: "failed", error: toApiError(err) });
@@ -168,6 +187,51 @@ export function SettingsPage() {
                 </p>
               </div>
 
+              <fieldset className="field weights">
+                <legend className="field__label">How the match score is weighted</legend>
+                <p className="field__help">
+                  Each part is scored 0–100 and counts for the share you set here. The parts must add up to 100. These
+                  are starting points, not a proven measure of hiring success.
+                </p>
+                <div className="weights__grid">
+                  {WEIGHT_FIELDS.map((f) => (
+                    <div key={f.key} className="weights__item">
+                      <label htmlFor={`w-${f.key}`}>{f.label}</label>
+                      <div className="weights__input">
+                        <input
+                          id={`w-${f.key}`}
+                          className="input"
+                          type="number"
+                          min={0}
+                          max={100}
+                          step={5}
+                          value={weights[f.key]}
+                          aria-describedby={`w-${f.key}-help`}
+                          onChange={(e) => setWeight(f.key, Number(e.target.value))}
+                        />
+                        <span aria-hidden="true">%</span>
+                      </div>
+                      <span id={`w-${f.key}-help`} className="weights__help">
+                        {f.help}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <p className={`weights__total${weightTotal === 100 ? "" : " weights__total--bad"}`} role="status">
+                  Total: {weightTotal}%{weightTotal === 100 ? "" : " — must be 100%"}
+                </p>
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => {
+                    setWeights(DEFAULT_WEIGHTS);
+                    setSave({ phase: "idle" });
+                  }}
+                >
+                  Reset to 40 / 30 / 20 / 10
+                </button>
+              </fieldset>
+
               {save.phase === "failed" && (
                 <div className="notice notice--fault" role="alert">
                   <p className="notice__message">{save.error.message}</p>
@@ -175,7 +239,8 @@ export function SettingsPage() {
                     <ul className="plain-list">
                       {save.error.details.map((d) => (
                         <li key={d.field + d.message}>
-                          {d.field.replace("job_preferences.", "")}: {d.message}
+                          {d.field.replace("job_preferences.", "").replace("match_weights", "weights")}:{" "}
+                          {d.message.replace(/^Value error, /, "")}
                         </li>
                       ))}
                     </ul>
@@ -184,7 +249,7 @@ export function SettingsPage() {
               )}
 
               <div className="form-actions">
-                <button type="submit" className="button" disabled={save.phase === "saving"}>
+                <button type="submit" className="button" disabled={save.phase === "saving" || weightTotal !== 100}>
                   {save.phase === "saving" ? "Saving…" : "Save preferences"}
                 </button>
                 <span className="form-actions__status" role="status">

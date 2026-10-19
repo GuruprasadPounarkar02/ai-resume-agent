@@ -40,9 +40,17 @@ export interface JobPreferences {
   min_match_score: number;
 }
 
+export interface MatchWeights {
+  skills: number;
+  experience: number;
+  role_fit: number;
+  location: number;
+}
+
 export interface AppSettings {
   ollama: { base_url: string; model: string | null; timeout_seconds: number; note: string };
   job_preferences: JobPreferences;
+  match_weights: MatchWeights;
   max_upload_size_mb: number;
   environment: string;
 }
@@ -276,6 +284,7 @@ export interface Job {
   description_preview: string;
   has_visa_mention: boolean;
   also_listed_on: DuplicateListing[];
+  match: MatchSummary | null;
 }
 
 export interface JobDetail extends Job {
@@ -301,6 +310,7 @@ export interface JobFacets {
 }
 
 export interface JobList {
+  has_profile: boolean;
   items: Job[];
   total: number;
   limit: number;
@@ -318,7 +328,8 @@ export interface JobListParams {
   include_closed?: boolean;
   posted_within_days?: number;
   found_since_run?: string;
-  sort?: "posted" | "found";
+  sort?: "posted" | "found" | "match";
+  min_score?: number;
   limit?: number;
   offset?: number;
 }
@@ -359,4 +370,109 @@ export interface JobCheck {
   result: "open" | "closed" | "not_supported" | "error";
   message: string;
   job: JobDetail;
+}
+
+// ---------------------------------------------------------------- matching
+
+export type Importance = "required" | "preferred" | "mentioned";
+
+export interface MatchSummary {
+  overall_score: number;
+  confirmed: number;
+  skills_total: number;
+  required_total: number;
+  required_confirmed: number;
+  has_unmet: boolean;
+  needs_check: boolean;
+  confidence: "low" | "medium" | "high";
+}
+
+export interface SkillRequirement {
+  name: string;
+  importance: Importance;
+  quote: string;
+}
+
+export interface TextRequirement {
+  importance: Importance;
+  text: string;
+  level: string;
+  flexible: boolean;
+  topic: string;
+  language: string;
+  inferred: boolean;
+}
+
+export interface JobRequirements {
+  skills: SkillRequirement[];
+  years_required: number | null;
+  years_quote: string;
+  years_importance: Importance;
+  education: TextRequirement[];
+  certifications: TextRequirement[];
+  work_authorisation: TextRequirement[];
+  location: TextRequirement[];
+  languages: TextRequirement[];
+  responsibilities: string[];
+  other: string[];
+  listing_language: string;
+  method: "rules" | "rules+ai";
+  model: string | null;
+  extracted_at: string | null;
+  ai_discarded: number;
+}
+
+export interface SkillMatch {
+  name: string;
+  importance: Importance;
+  status: "confirmed" | "partial" | "no_evidence";
+  reason: string;
+  evidence: string | null;
+  evidence_section: string | null;
+  via: string | null;
+  listing_quote: string;
+}
+
+export interface EligibilityCheck {
+  kind: "education" | "experience" | "work_authorisation" | "clearance" | "language" | "certification" | "location";
+  status: "met" | "partial" | "unmet" | "unknown" | "check";
+  importance: Importance;
+  requirement: string;
+  detail: string;
+}
+
+export interface ComponentScore {
+  key: "skills" | "experience" | "role_fit" | "location";
+  label: string;
+  score: number;
+  weight: number;
+  points: number;
+  explanation: string;
+  neutral: boolean;
+}
+
+export interface Match {
+  job_id: number;
+  overall_score: number;
+  components: ComponentScore[];
+  counts: {
+    skills_total: number;
+    confirmed: number;
+    partial: number;
+    no_evidence: number;
+    required_total: number;
+    required_confirmed: number;
+  };
+  skills: SkillMatch[];
+  eligibility: EligibilityCheck[];
+  reasons: string[];
+  actions: string[];
+  confidence: "low" | "medium" | "high";
+  confidence_note: string;
+  requirements: JobRequirements;
+  has_unmet: boolean;
+  needs_check: boolean;
+  candidate_experience_months: number | null;
+  profile_updated_at: string | null;
+  computed_at: string;
 }

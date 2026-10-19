@@ -6,7 +6,8 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
-from app.api.settings import load_job_preferences
+from app.api.deps import get_app_settings, get_llm_service
+from app.config import Settings
 from app.database import get_db
 from app.repositories.job_repository import JobFilters
 from app.schemas.job import (
@@ -19,9 +20,13 @@ from app.schemas.job import (
     JobStateUpdate,
     SearchResultOut,
 )
+from app.schemas.match import MatchOut, MatchRequest
 from app.services import job_search_service as service
+from app.services import match_service
 from app.services.job_search_service import ClientFactory
 from app.services.job_sources import JobSource
+from app.services.llm_service import LLMService
+from app.services.preferences import load_job_preferences
 from app.utils.timeutil import utcnow
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
@@ -46,7 +51,8 @@ def list_jobs(
     include_closed: bool = False,
     posted_within_days: int | None = Query(None, ge=1, le=365),
     found_since_run: str | None = Query(None, max_length=40),
-    sort: Literal["posted", "found"] = "posted",
+    sort: Literal["posted", "found", "match"] = "posted",
+    min_score: int | None = Query(None, ge=0, le=100),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
@@ -69,6 +75,7 @@ def list_jobs(
         posted_after=utcnow() - timedelta(days=posted_within_days) if posted_within_days else None,
         found_after=found_after,
         sort=sort,
+        min_score=min_score,
     )
     return service.list_jobs(db, sources, filters, limit, offset)
 
@@ -80,9 +87,11 @@ def search_jobs(
     sources: dict[str, JobSource] = Depends(get_sources),
     client_factory: ClientFactory = Depends(get_client_factory),
 ) -> SearchResultOut:
-    return service.run_search(
+    result = service.run_search(
         db, sources, client_factory, load_job_preferences(db), payload or JobSearchRequest()
     )
+    match_service.ensure_scores(db)
+    return result
 
 
 @router.get("/searches/latest", response_model=SearchResultOut | None, summary="Summary of the last search")
@@ -138,3 +147,27 @@ def check_job(
 ) -> JobCheckOut:
     job = service.get_job_or_404(db, job_id)
     return service.check_job(db, sources, client_factory, job)
+
+
+@router.get("/{job_id}/match", response_model=MatchOut, summary="How well your profile matches this job")
+def get_match(job_id: int, db: Session = Depends(get_db)) -> MatchOut:
+    job = service.get_job_or_404(db, job_id)
+    return match_service.match_for(db, match_service.require_context(db), job)
+
+
+@router.post(
+    "/{job_id}/match",
+    response_model=MatchOut,
+    summary="Recompute the match; with use_ai the listing's requirements are read by your local model first",
+)
+def recompute_match(
+    job_id: int,
+    payload: MatchRequest | None = None,
+    db: Session = Depends(get_db),
+    llm: LLMService = Depends(get_llm_service),
+    settings: Settings = Depends(get_app_settings),
+) -> MatchOut:
+    job = service.get_job_or_404(db, job_id)
+    if payload and payload.use_ai:
+        return match_service.analyse_with_ai(db, llm, settings, job)
+    return match_service.match_for(db, match_service.require_context(db), job)

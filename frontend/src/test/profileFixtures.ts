@@ -112,6 +112,7 @@ export const settingsResponse = {
     work_modes: [],
     min_match_score: 50,
   },
+  match_weights: { skills: 40, experience: 30, role_fit: 20, location: 10 },
   max_upload_size_mb: 10,
   environment: "development",
 };

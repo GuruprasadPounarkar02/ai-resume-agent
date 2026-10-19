@@ -6,7 +6,8 @@ CareerPilot processes personal documents, so it is designed to keep them on your
 
 | Operation | Where it runs | Network use |
 | --- | --- | --- |
-| AI inference (extraction, wording, analysis) | Ollama on your computer | `localhost` only |
+| AI inference (resume reading, job requirement reading) | Ollama on your computer | `localhost` only |
+| Match scores | Backend on your computer (plain code, no AI) | None |
 | Resume parsing, scoring, document generation | Backend on your computer | None |
 | Storage (database, uploads, generated files) | `backend/data/` on your disk | None |
 | Fonts and frontend assets | Bundled with the app | None (no Google Fonts or CDNs) |
@@ -39,6 +40,12 @@ internet.
 Adzuna and Reed keys are read from `backend/.env`. They are not stored in the database, not included in any API
 response, and not logged: CareerPilot silences httpx's request logging because Adzuna's key is part of the request
 address. Job listings you retrieve are stored in your local database together with when they were found.
+
+## Matching
+
+Match scores are calculated on your computer from your saved profile and the stored job listings; nothing about
+them is sent anywhere. Right-to-work, sponsorship and clearance requirements are only quoted from listings and
+marked "check yourself": CareerPilot never asks for or stores your immigration or right-to-work status.
 
 ## Logging
 

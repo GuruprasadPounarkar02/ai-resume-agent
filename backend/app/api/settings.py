@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_app_settings
 from app.config import Settings
 from app.database import get_db
-from app.repositories import settings_repository
+from app.schemas.match import MatchWeights
 from app.schemas.settings import (
     JobPreferences,
     OllamaSettingsOut,
@@ -14,18 +14,17 @@ from app.schemas.settings import (
     SettingsOut,
     SettingsUpdate,
 )
+from app.services.preferences import (
+    load_job_preferences,
+    load_match_weights,
+    save_job_preferences,
+    save_match_weights,
+)
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
-JOB_PREFERENCES_KEY = "job_preferences"
 
-
-def load_job_preferences(db: Session) -> JobPreferences:
-    stored = settings_repository.get_value(db, JOB_PREFERENCES_KEY)
-    return JobPreferences.model_validate(stored) if stored else JobPreferences()
-
-
-def _settings_out(settings: Settings, prefs: JobPreferences) -> SettingsOut:
+def _settings_out(settings: Settings, prefs: JobPreferences, weights: MatchWeights) -> SettingsOut:
     return SettingsOut(
         ollama=OllamaSettingsOut(
             base_url=settings.ollama_base_url,
@@ -33,6 +32,7 @@ def _settings_out(settings: Settings, prefs: JobPreferences) -> SettingsOut:
             timeout_seconds=settings.ollama_timeout_seconds,
         ),
         job_preferences=prefs,
+        match_weights=weights,
         max_upload_size_mb=settings.max_upload_size_mb,
         environment=settings.app_env,
     )
@@ -42,7 +42,7 @@ def _settings_out(settings: Settings, prefs: JobPreferences) -> SettingsOut:
 def get_settings_endpoint(
     db: Session = Depends(get_db), settings: Settings = Depends(get_app_settings)
 ) -> SettingsOut:
-    return _settings_out(settings, load_job_preferences(db))
+    return _settings_out(settings, load_job_preferences(db), load_match_weights(db))
 
 
 @router.put("", response_model=SettingsOut, summary="Update job-search preferences")
@@ -51,8 +51,11 @@ def update_settings(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_app_settings),
 ) -> SettingsOut:
-    settings_repository.set_value(db, JOB_PREFERENCES_KEY, payload.job_preferences.model_dump())
-    return _settings_out(settings, payload.job_preferences)
+    save_job_preferences(db, payload.job_preferences)
+    weights = payload.match_weights or load_match_weights(db)
+    if payload.match_weights is not None:
+        save_match_weights(db, payload.match_weights)
+    return _settings_out(settings, payload.job_preferences, weights)
 
 
 @router.get("/options", response_model=SettingsOptions, summary="Suggested values for preference fields")

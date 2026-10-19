@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.schemas.match import MatchWeights
+
 RoleLevel = Literal["graduate", "fresher", "junior", "entry_level", "internship"]
 WorkMode = Literal["remote", "hybrid", "onsite"]
 
@@ -94,12 +96,15 @@ class OllamaSettingsOut(BaseModel):
 class SettingsOut(BaseModel):
     ollama: OllamaSettingsOut
     job_preferences: JobPreferences
+    match_weights: MatchWeights
     max_upload_size_mb: int
     environment: str
 
 
 class SettingsUpdate(BaseModel):
     job_preferences: JobPreferences
+    # Optional: leave out to keep the current weights.
+    match_weights: MatchWeights | None = None
 
 
 class SettingsOptions(BaseModel):
