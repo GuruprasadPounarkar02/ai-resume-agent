@@ -8,8 +8,11 @@ requires-python = ">=3.11"
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q"
+# Starlette's test client warns that it will move to "httpx2"; it only affects the tests.
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient` is deprecated"]
 markers = [
     "ollama: needs a running local Ollama with OLLAMA_MODEL installed (skipped by default)",
+    "job_sources: calls the real job sites over the internet (skipped by default)",
 ]
 
 [tool.ruff]

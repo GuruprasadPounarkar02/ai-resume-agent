@@ -4,6 +4,7 @@ import { StatusMark, type StatusKind } from "../components/StatusMark";
 import { toApiError, useApi } from "../hooks/useApi";
 import { api, type ApiError } from "../services/api";
 import type { OllamaTestResult } from "../types/api";
+import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
 interface Check {
   title: string;
@@ -20,6 +21,7 @@ type TestState =
   | { phase: "failed"; error: ApiError };
 
 export function PreflightPage() {
+  useDocumentTitle("Pre-flight check");
   const health = useApi(api.health);
   const ollama = useApi(api.ollamaStatus);
   const [test, setTest] = useState<TestState>({ phase: "idle" });

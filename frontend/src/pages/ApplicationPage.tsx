@@ -7,6 +7,9 @@ import { api, type ApiError } from "../services/api";
 import type { ApplicationDetail, ApplicationStatus, ApplicationUpdate } from "../types/api";
 import { STAGE_GROUPS, STATUS_LABELS, needsConfirmation, statusTone } from "../utils/applicationLabels";
 import { formatDate } from "../utils/format";
+import { Loading } from "../components/Loading";
+import { useDocumentTitle } from "../hooks/useDocumentTitle";
+import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 
 interface DatesForm {
   applied_on: string;
@@ -36,6 +39,7 @@ export function ApplicationPage() {
   const applicationId = Number(id);
   const navigate = useNavigate();
   const state = useApi(() => api.application(applicationId));
+  useDocumentTitle(state.data ? `${state.data.job_title} · Application` : "Application");
   const [app, setApp] = useState<ApplicationDetail | null>(null);
   const [form, setForm] = useState<DatesForm | null>(null);
   const [pending, setPending] = useState<ApplicationStatus | null>(null);
@@ -53,6 +57,8 @@ export function ApplicationPage() {
     }
   }, [state.data]);
 
+  useUnsavedChanges(!!app && !!form && JSON.stringify(datesOf(app)) !== JSON.stringify(form));
+
   if (state.error) {
     return (
       <div className="page">
@@ -66,7 +72,7 @@ export function ApplicationPage() {
   if (!app || !form) {
     return (
       <div className="page">
-        <p className="muted">Loading…</p>
+        <Loading />
       </div>
     );
   }

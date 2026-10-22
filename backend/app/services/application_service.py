@@ -37,6 +37,7 @@ from app.schemas.application import (
     DocumentRef,
 )
 from app.services import match_service
+from app.utils.security import safe_http_url
 from app.utils.text_processing import normalise
 from app.utils.timeutil import as_utc
 
@@ -173,7 +174,7 @@ def create(db: Session, payload: ApplicationCreate, *, today: date | None = None
         title = payload.job_title.strip() or job.title
         company = payload.company.strip() or job.company
         location = payload.location.strip() or job.location
-        url = payload.apply_url or job.apply_url or job.source_url
+        url = payload.apply_url or safe_http_url(job.apply_url) or safe_http_url(job.source_url)
     else:
         title, company, location = (
             payload.job_title.strip(),

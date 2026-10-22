@@ -9,6 +9,8 @@ import { api, type ApiError } from "../services/api";
 import type { ExperienceLevel, Job, JobFacets, JobListParams, SearchResult, UserState } from "../types/api";
 import { formatDate, formatDuration } from "../utils/format";
 import { LEVEL_LABELS, WORK_MODE_LABELS } from "../utils/jobLabels";
+import { Loading } from "../components/Loading";
+import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
 const PAGE_SIZE = 30;
 
@@ -64,6 +66,7 @@ function matchesState(state: UserState, filter: Filters["state"]): boolean {
 }
 
 export function JobsPage() {
+  useDocumentTitle("Jobs");
   const settings = useApi(api.settings);
   const latest = useApi(api.latestSearch);
   const sources = useApi(api.jobSources);
@@ -412,7 +415,7 @@ export function JobsPage() {
         {listError ? (
           <ErrorNotice error={listError} onRetry={() => load(filters, 0)} />
         ) : loading && items.length === 0 ? (
-          <p className="muted">Loading…</p>
+          <Loading />
         ) : items.length === 0 ? (
           <div className="empty">
             {hasProfile && filters.hide_low && minScore > 0 ? (
@@ -500,7 +503,8 @@ function FilterSelect({
         <option value="">{allLabel}</option>
         {!known && value && value !== MY_COUNTRIES && <option value={value}>{value}</option>}
         {options
-          .filter(([v]) => v !== "__none__")
+          // The first option for a value wins (e.g. a country called "Remote" and the "Any remote" choice).
+          .filter(([v], i) => v !== "__none__" && options.findIndex(([o]) => o === v) === i)
           .map(([v, text]) => (
             <option key={v} value={v}>
               {text}

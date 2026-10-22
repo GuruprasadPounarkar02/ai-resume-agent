@@ -5,6 +5,9 @@ import { toApiError, useApi } from "../hooks/useApi";
 import { api, ApiError } from "../services/api";
 import type { CoverLetterDetail, CoverLetterText, LetterIssue } from "../types/api";
 import { formatDate } from "../utils/format";
+import { Loading } from "../components/Loading";
+import { useDocumentTitle } from "../hooks/useDocumentTitle";
+import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 
 const ISSUE_GROUPS: { kind: LetterIssue["kind"]; title: string; help: string }[] = [
   { kind: "placeholder", title: "To fill in", help: "Replace or delete the text in [brackets]." },
@@ -40,6 +43,7 @@ export function CoverLetterPage() {
   const letterId = Number(id);
   const navigate = useNavigate();
   const state = useApi(() => api.coverLetter(letterId));
+  useDocumentTitle(state.data ? `Cover letter v${state.data.version} · ${state.data.job_title}` : "Cover letter");
   const [letter, setLetter] = useState<CoverLetterDetail | null>(null);
   const [text, setText] = useState<CoverLetterText | null>(null);
   const [busy, setBusy] = useState(false);
@@ -55,6 +59,10 @@ export function CoverLetterPage() {
     }
   }, [state.data]);
 
+  const unsaved =
+    !!letter && !!text && (["greeting", "body", "closing", "signature"] as const).some((k) => letter[k] !== text[k]);
+  useUnsavedChanges(unsaved);
+
   if (state.error) {
     return (
       <div className="page">
@@ -68,7 +76,7 @@ export function CoverLetterPage() {
   if (!letter || !text) {
     return (
       <div className="page">
-        <p className="muted">Loading…</p>
+        <Loading />
       </div>
     );
   }

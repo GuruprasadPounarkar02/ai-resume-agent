@@ -1,4 +1,5 @@
 import { Route, Routes } from "react-router-dom";
+import { useDocumentTitle } from "./hooks/useDocumentTitle";
 import { AppLayout } from "./layouts/AppLayout";
 import { ApplicationPage } from "./pages/ApplicationPage";
 import { ApplicationsPage } from "./pages/ApplicationsPage";
@@ -14,6 +15,7 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { TailoredResumesPage } from "./pages/TailoredResumesPage";
 
 function NotFound() {
+  useDocumentTitle("Page not found");
   return (
     <div className="page">
       <header className="page__header">

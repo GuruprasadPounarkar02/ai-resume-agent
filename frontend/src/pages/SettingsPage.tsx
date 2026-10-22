@@ -1,11 +1,14 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ChipToggleGroup } from "../components/ChipToggleGroup";
+import { DataPanel } from "../components/DataPanel";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { JobSourcesPanel } from "../components/JobSourcesPanel";
 import { TagInput } from "../components/TagInput";
 import { toApiError, useApi } from "../hooks/useApi";
 import { api, type ApiError } from "../services/api";
 import type { JobPreferences, MatchWeights, RoleLevel, WorkMode } from "../types/api";
+import { Loading } from "../components/Loading";
+import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
 const LEVEL_LABELS: Record<RoleLevel, string> = {
   graduate: "Graduate",
@@ -28,6 +31,7 @@ const WEIGHT_FIELDS: { key: keyof MatchWeights; label: string; help: string }[] 
 type SaveState = { phase: "idle" } | { phase: "saving" } | { phase: "saved" } | { phase: "failed"; error: ApiError };
 
 export function SettingsPage() {
+  useDocumentTitle("Settings");
   const settings = useApi(api.settings);
   const options = useApi(api.settingsOptions);
   const ollama = useApi(api.ollamaStatus);
@@ -85,14 +89,17 @@ export function SettingsPage() {
     <div className="page">
       <header className="page__header">
         <h1>Settings</h1>
-        <p className="lede">Choose what CareerPilot searches for, where it looks, and which local model it uses.</p>
+        <p className="lede">
+          Choose what CareerPilot searches for, where it looks and which local model it uses, and manage the data it
+          keeps on this computer.
+        </p>
       </header>
 
       <div className="settings-grid">
         <section className="panel" aria-labelledby="ai-heading">
           <h2 id="ai-heading">Local AI</h2>
           {!ai ? (
-            <p className="muted">Loading…</p>
+            <Loading />
           ) : (
             <dl className="facts">
               <div>
@@ -130,7 +137,7 @@ export function SettingsPage() {
         <section className="panel panel--wide" aria-labelledby="prefs-heading">
           <h2 id="prefs-heading">Job preferences</h2>
           {!prefs || !options.data ? (
-            <p className="muted">Loading…</p>
+            <Loading />
           ) : (
             <form onSubmit={onSubmit} noValidate>
               <TagInput
@@ -261,6 +268,7 @@ export function SettingsPage() {
         </section>
 
         <JobSourcesPanel />
+        <DataPanel />
       </div>
     </div>
   );

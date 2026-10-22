@@ -5,18 +5,25 @@ graduate and junior roles, explains how well you match each one, and drafts trut
 for you to review. All AI runs on your own computer through [Ollama](https://ollama.com) — no OpenAI, Anthropic or other
 paid AI API is used.
 
-> **Status: Phases 1–7 are complete.** The foundation (backend, database, local-AI checks, settings, web interface),
-> resume management (upload, text extraction, AI profile extraction with evidence checks, review and correction),
-> job discovery (six real job sources, normalisation, de-duplication, filters, freshness checks), explainable job
-> matching, truthful tailored resumes (claim-checked rewording, versioning, comparison, ATS check, DOCX) and
-> claim-checked cover letters (drafting, editing, approval, DOCX), the application tracker and the dashboard run and
-> are tested. Polish and optional extras come next — see [Roadmap](#roadmap).
+> **Status: the MVP is complete (Phases 1–8).** Resume reading with evidence checks, job discovery from six real
+> sources, explainable match scores, claim-checked tailored resumes and cover letters, the application tracker,
+> the dashboard, and data export and deletion all run and are tested. How each acceptance criterion was checked is in
+> [docs/acceptance.md](docs/acceptance.md). Optional extras are listed under [Future improvements](#future-improvements).
 
 ## The problem
 
 Applying for jobs across several countries means searching many sites, reading every description, comparing it with
 your experience, rewriting your resume, writing cover letters and keeping track of it all by hand. CareerPilot automates
 the repetitive parts while keeping you in control: it never invents experience, and it never submits anything for you.
+
+## Objectives
+
+- Keep personal documents on your own computer: AI runs locally through Ollama, with no paid or cloud AI service.
+- Use real vacancies from sources that allow it, never invented listings.
+- Explain every match score with evidence from your resume and the listing, calculated by plain code.
+- Tailor resumes and cover letters truthfully: reword and reorder, never add experience you don't have.
+- Leave every decision to you: nothing is approved, sent or marked as applied without your say-so.
+- Stay simple enough for someone learning Python and AI engineering to understand and change.
 
 ## What works today
 
@@ -98,37 +105,54 @@ the repetitive parts while keeping you in control: it never invents experience, 
   same listing count as one). Filter by stage, search, sort, or show only what needs attention. Details:
   [docs/applications.md](docs/applications.md).
 - **Settings** — choose target countries, role levels (graduate, fresher, junior, entry-level, internship), job titles,
-  work modes, keywords, a minimum match score and the match score weights; turn job sources on or off, see whether their keys are set and how
-  many requests were used today, and add the companies whose Greenhouse or Lever careers pages to search. Saved in
-  the local database (API keys stay in `backend/.env`).
+  work modes, keywords, a minimum match score and the match score weights; turn job sources on or off, see whether
+  their keys are set and how many requests were used today, and add the companies whose Greenhouse or Lever careers
+  pages to search. Saved in the local database (API keys stay in `backend/.env`).
+- **Your data** (in Settings) — see what's stored and how much space it takes, **download everything as JSON**
+  (profile, settings, resume text, applications with notes and history, tailored resumes, cover letters, and the jobs
+  you've acted on), and delete generated files, untouched job listings, applications, documents, or everything.
+  Each deletion needs you to type DELETE, and the database is compacted afterwards so deleted text doesn't linger.
+  Details: [docs/privacy.md](docs/privacy.md).
 - **Local LLM service** — one module (`backend/app/services/llm_service.py`) handles all model calls: availability
   checks, timeouts, JSON-schema structured output, Pydantic validation, one automatic retry on malformed output, and
   safe wrapping of untrusted text (resumes, job descriptions) to resist prompt injection. It never logs prompt
   contents.
 - **Consistent, safe errors** — every API error has the same shape with a user-friendly message and hint; stack traces
   and submitted values are never sent to the browser.
-- **Tests** — 224 backend tests and 55 frontend tests, none of which need a real model or internet access. Job
-  sources are tested against recorded-shape fixture responses.
+- **Local-only protections** — the API answers only to local addresses (blocking DNS-rebinding attacks), refuses
+  changes sent from other websites, marks every response as not cacheable or embeddable, and only ever shows `http(s)`
+  links from job sites.
+- **Clear states everywhere** — every page has a loading state, an error with a retry, and an empty state; a banner
+  appears if the backend stops; editors warn before you leave with unsaved changes; each page has its own tab title;
+  and the menu collapses on phones.
+- **Tests** — around 300 backend and 100 frontend tests, none of which need a real model or internet access, plus
+  optional checks against your real Ollama and the real job sites. `bash scripts/check.sh` runs everything.
 
 ## Architecture
 
 ```
- Browser (React + TypeScript, Vite dev server :5173)
+ Browser ── React + TypeScript (Vite dev server, 127.0.0.1:5173)
+   pages: Dashboard · Resume profile · Jobs · Applications · Tailored resumes · Cover letters · Settings
         │  /api/*  (proxied by Vite in development)
         ▼
- FastAPI backend (:8000, bound to 127.0.0.1)
-   ├── api/            HTTP routes (health, settings, resumes, profile, jobs)
-   ├── services/       business logic (llm_service is the only code that talks to the model;
-   │                   resume_parser reads PDF/DOCX; profile_extractor builds and checks the profile;
-   │                   job_sources/ talks to job sites; job_normalizer cleans listings;
-   │                   job_search_service plans, rate-limits, stores and de-duplicates)
-   ├── repositories/   database access
-   ├── models/         SQLAlchemy tables      ──►  SQLite file in backend/data/  (migrated by Alembic)
-   │                                         ──►  original uploads in backend/data/uploads/
-   └── errors.py       user-safe error responses
+ FastAPI backend (127.0.0.1:8000)
+   middleware.py   local-host and same-site checks, no-cache / no-embed headers
+   api/            health · settings · resumes · profile · jobs · match · resume-versions
+                   cover-letters · applications · dashboard · data
+   services/
+     reading       resume_parser (PDF/DOCX text) → resume_sections (rules) → profile_extractor (+ model)
+     jobs          job_sources/* → job_normalizer → job_search_service (rate limits, de-duplication)
+     matching      job_requirements (rules, optional model) → matching (deterministic score)
+     writing       tailoring + claim_validator → resume_docx + ats_checker
+                   cover_letter_service + letter_checker → resume_docx
+     tracking      application_service · dashboard_service · data_service (export, delete)
+     llm_service   the only code that talks to the model: timeouts, JSON schema, validation
+   models/ + alembic/  ──►  SQLite database          backend/data/careerpilot.db
+                       ──►  uploaded resumes        backend/data/uploads/   (random names, owner-only)
+                       ──►  generated DOCX files    backend/data/generated/
         │
-        ├──► Ollama (:11434, local only) running a model you chose, e.g. llama3.2:3b
-        └──► Job source APIs over HTTPS (Adzuna, Reed, Greenhouse, Lever, Remotive, Arbeitnow)
+        ├──► Ollama (localhost:11434) running the model you chose — no cloud AI
+        └──► Job sites over HTTPS (Adzuna, Reed, Greenhouse, Lever, Remotive, Arbeitnow),
              only when you click "Search now" or "Check if still open"
 ```
 
@@ -154,21 +178,22 @@ backend/
     config.py            settings from environment / backend/.env
     database.py          engine, sessions, migrations, DB health
     errors.py            error shape and handlers
+    middleware.py        local-host / same-site checks and response headers
     api/                 health.py, settings.py, resumes.py, profiles.py, jobs.py, resume_versions.py,
-                         cover_letters.py, applications.py (+ dashboard), deps.py
+                         cover_letters.py, applications.py (+ dashboard), data.py, deps.py
     models/              app_setting.py, resume.py, candidate.py, job.py, match.py, resume_version.py,
                          cover_letter.py, application.py
     repositories/        settings, resume, candidate and job data access
     schemas/             settings.py, resume.py, candidate.py, job.py, match.py, tailoring.py, cover_letter.py,
-                         application.py (Pydantic models)
+                         application.py, data.py (Pydantic models)
     services/            llm_service.py, resume_parser.py, resume_sections.py (rule-based reading),
                          profile_extractor.py, resume_service.py,
                          job_sources/ (one adapter per site), job_normalizer.py, job_search_service.py,
                          job_requirements.py, matching.py (scoring), match_service.py, preferences.py,
                          tailoring.py, claim_validator.py, resume_docx.py, ats_checker.py,
                          resume_version_service.py, letter_checker.py, cover_letter_service.py,
-                         application_service.py, dashboard_service.py
-    utils/               security.py (upload checks, safe storage), text_processing.py, timeutil.py
+                         application_service.py, dashboard_service.py, data_service.py
+    utils/               security.py (upload checks, safe storage, safe links), text_processing.py, timeutil.py
   alembic/               migrations
   tests/                 pytest suite (Ollama is faked)
   requirements.txt       runtime dependencies
@@ -181,13 +206,14 @@ frontend/
                          ApplicationsPage, ApplicationPage, SettingsPage (+ tests)
     components/          FileDrop, ProfileEditor, SkillsEditor, JobCard, MatchPanel, ScoreBadge, TailorPanel,
                          ChangeCard, ResumePreview, AtsReportView, CoverLetterPanel, ApplicationPanel,
-                         StatusBadge, JobSourcesPanel, …
+                         StatusBadge, DataPanel, Loading, JobSourcesPanel, …
     services/api.ts      typed API client
-    hooks/useApi.ts      loading / error / reload state
-    layouts/AppLayout.tsx
+    hooks/               useApi (loading / error / reload), useDocumentTitle, useUnsavedChanges, useElapsed
+    layouts/AppLayout.tsx  menu, backend-offline banner, focus on page change
     types/api.ts
-docs/                    architecture.md, privacy.md, setup.md, job_sources.md, matching.md, tailoring.md,
-                         cover_letters.md, applications.md
+scripts/check.sh         runs every automated check
+docs/                    setup.md, architecture.md, privacy.md, job_sources.md, matching.md, tailoring.md,
+                         cover_letters.md, applications.md, acceptance.md
 ```
 
 ## Prerequisites
@@ -294,27 +320,60 @@ need.
 | `MAX_UPLOAD_SIZE_MB` | `10` | Resume upload limit |
 | `MAX_RESUME_CHARS_FOR_LLM` | `16000` | Longest resume text sent to the model (the full text is still stored) |
 | `FRONTEND_URL` | `http://localhost:5173` | Allowed browser origin (CORS) |
+| `ALLOWED_HOSTS` | `["127.0.0.1","localhost","::1","testserver"]` | Host names the backend answers to; keep these local |
 | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | *(empty)* | Free Adzuna API key; Adzuna is skipped without it |
 | `REED_API_KEY` | *(empty)* | Free Reed API key (UK jobs); Reed is skipped without it |
 | `JOB_HTTP_TIMEOUT_SECONDS` | `20` | How long to wait for a job source to answer |
 
+## Job sources
+
+| Source | Key needed | Coverage |
+| --- | --- | --- |
+| Remotive | No | Remote jobs worldwide |
+| Arbeitnow | No | Europe, mainly Germany, including remote |
+| Greenhouse boards | No | Careers pages of companies you add in Settings |
+| Lever boards | No | Careers pages of companies you add in Settings |
+| Adzuna | Free (`ADZUNA_APP_ID`, `ADZUNA_APP_KEY`) | UK, India, Germany, France and more |
+| Reed | Free (`REED_API_KEY`) | UK |
+
+1. For Adzuna, register at <https://developer.adzuna.com/>; for Reed, at <https://www.reed.co.uk/developers/jobseeker>.
+2. Paste the keys into `backend/.env` (never `.env.example`) and restart the backend.
+3. In **Settings → Job sources**, turn sources on or off and add Greenhouse or Lever companies by name or careers-page
+   link (for example `https://boards.greenhouse.io/acme` or just `acme`).
+
+The app works without any keys: the four free sources need none. Rate limits, terms and what each source returns
+are in [docs/job_sources.md](docs/job_sources.md).
+
 ## Running tests and checks
+
+Everything at once, from the project folder (needs `backend/.venv` and `frontend/node_modules`):
+
+```bash
+bash scripts/check.sh
+```
+
+Or step by step:
 
 ```bash
 # backend (with the virtual environment active)
 cd backend
-pytest                 # 224 tests; the real-Ollama test is skipped
+pytest                 # the real-Ollama and real-job-site checks are skipped
 ruff check .
 ruff format --check .
 
-# optional: run against your real local Ollama and model
-RUN_OLLAMA_TESTS=1 pytest -m ollama          # PowerShell: $env:RUN_OLLAMA_TESTS=1; pytest -m ollama
-
 # frontend
 cd frontend
-npm test               # 55 tests
+npm test
 npm run typecheck
 npm run build
+```
+
+Optional checks against real services (from `backend`, with the virtual environment active):
+
+```bash
+RUN_OLLAMA_TESTS=1 pytest -m ollama            # your local Ollama and OLLAMA_MODEL
+RUN_JOB_SOURCE_TESTS=1 pytest -m job_sources   # one small request to each job site (Adzuna/Reed if keys are set)
+# PowerShell: $env:RUN_OLLAMA_TESTS=1; pytest -m ollama
 ```
 
 ## Database
@@ -336,8 +395,14 @@ To run them by hand: `cd backend && alembic upgrade head`. To add one after chan
   not followed, and model output is validated before use.
 - This is a **single-user local application with no login**. Do not expose it to the internet. Multi-user use would
   need authentication and per-user data isolation first.
-
-- Job-source API keys live only in `backend/.env`: never in the database, the browser or the logs.
+- The API only answers requests addressed to `127.0.0.1` or `localhost`, so a website can't reach it through DNS
+  rebinding, and it refuses changes (uploads, edits, deletes) sent from any other website.
+- API responses are marked `no-store`, can't be framed or embedded by other sites, and links from job sites are shown
+  only if they are plain `http(s)` links.
+- **Settings → Your data** exports everything as JSON and deletes data by category or entirely; the SQLite file is
+  compacted after deleting.
+- Job-source API keys live only in `backend/.env`: never in the database, the browser, exports or the logs.
+- Automated tests check that resume text, contact details and application notes never appear in the logs.
 
 Which parts contact the internet: only job discovery, and only when you click **Search now** or **Check if still
 open**. It sends your target roles (and, for Adzuna, countries) to the sources you have turned on — never your
@@ -347,6 +412,10 @@ resume or profile. Everything else at runtime stays on `localhost`. Installing d
 ## Known limitations
 
 - Tracker reminders (deadlines, follow-ups, interviews) show only inside the app; there are no notifications.
+- Files in `backend/data` aren't encrypted by CareerPilot. Use your operating system's disk encryption (FileVault,
+  BitLocker) to protect them at rest.
+- The export doesn't include the uploaded resume files or generated DOCX files (they're in the data folder), and there
+  is no import yet.
 - Cover letters are checked word by word, not for meaning, and employer details come only from the listing. Read
   every letter before approving it. See [docs/cover_letters.md](docs/cover_letters.md).
 - Tailored resumes are checked word by word, not for meaning: always read the changes you accept. Proposed wording
@@ -379,5 +448,14 @@ resume or profile. Everything else at runtime stays on `localhost`. Installing d
 | 5 | Tailored resume generation with claim validation, versioning, comparison, DOCX download | **Done** |
 | 6 | Cover-letter drafts with claim checks, editing, approval and DOCX download | **Done** |
 | 7 | Application tracker and dashboard statistics | **Done** |
-| 8 | Polish, accessibility, expanded tests, clean-install verification | Next |
-| 9 | Optional: scheduled discovery, notifications, local embeddings, Docker | Later |
+| 8 | Consistency, loading and error states, privacy protections, data export and deletion, more tests, docs, clean-install check | **Done** |
+| 9 | Optional extras (below) | Later |
+
+## Future improvements
+
+- Scheduled job searches in the background, with in-app or desktop notifications for new matches and due follow-ups.
+- Local embeddings (through Ollama) for meaning-based skill matching alongside the current name-based matching.
+- Importing an export file, to move CareerPilot to another computer.
+- Editing a tailored resume's wording inside the app.
+- Docker Compose setup for the backend, frontend and Ollama.
+- OCR for scanned PDFs, using a local OCR engine.

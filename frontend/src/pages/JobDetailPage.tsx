@@ -10,11 +10,14 @@ import { api, type ApiError } from "../services/api";
 import type { JobCheck, JobDetail, UserState } from "../types/api";
 import { formatAge, formatDate, formatDay } from "../utils/format";
 import { LEVEL_LABELS, workModeText } from "../utils/jobLabels";
+import { Loading } from "../components/Loading";
+import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
 export function JobDetailPage() {
   const { id } = useParams();
   const jobId = Number(id);
   const state = useApi(() => api.job(jobId));
+  useDocumentTitle(state.data ? `${state.data.title}${state.data.company ? ` at ${state.data.company}` : ""}` : "Job");
   const [job, setJob] = useState<JobDetail | null>(null);
   const [check, setCheck] = useState<JobCheck | null>(null);
   const [checking, setChecking] = useState(false);
@@ -37,7 +40,7 @@ export function JobDetailPage() {
   if (!job) {
     return (
       <div className="page">
-        <p className="muted">Loading…</p>
+        <Loading />
       </div>
     );
   }
@@ -77,7 +80,8 @@ export function JobDetailPage() {
     [
       "Level",
       <>
-        {LEVEL_LABELS[job.experience_level]} <span className="muted">({job.level_reason})</span>
+        {LEVEL_LABELS[job.experience_level]}
+        {job.level_reason && <span className="muted"> ({job.level_reason})</span>}
       </>,
     ],
     ["Employment type", job.employment_type || <span className="muted">Not stated</span>],

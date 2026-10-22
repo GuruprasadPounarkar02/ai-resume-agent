@@ -7,6 +7,8 @@ import { api, type ApiError } from "../services/api";
 import type { Application, ApplicationList, ApplicationSort, ApplicationStatus } from "../types/api";
 import { STAGE_GROUPS, STATUS_LABELS, STATUS_ORDER } from "../utils/applicationLabels";
 import { formatDay } from "../utils/format";
+import { Loading } from "../components/Loading";
+import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
 const SORTS: [ApplicationSort, string][] = [
   ["updated", "Recently updated"],
@@ -131,6 +133,7 @@ function AddManual({ onAdded }: { onAdded: (id: number) => void }) {
 }
 
 export function ApplicationsPage() {
+  useDocumentTitle("Applications");
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const statuses = params.getAll("status").filter((s): s is ApplicationStatus => STATUS_ORDER.includes(s as ApplicationStatus));
@@ -195,7 +198,7 @@ export function ApplicationsPage() {
       {error ? (
         <ErrorNotice error={error} onRetry={load} />
       ) : !data ? (
-        <p className="muted">Loading…</p>
+        <Loading />
       ) : (
         <>
           <div className="status-filter" role="group" aria-label="Filter by stage">

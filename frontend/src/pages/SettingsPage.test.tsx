@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { json, mockFetch, ollamaReady } from "../test/fetchMock";
+import { dataSummary } from "../test/dataFixtures";
 import { jobSources } from "../test/jobFixtures";
 import type { AppSettings, JobPreferences } from "../types/api";
 import { SettingsPage } from "./SettingsPage";
@@ -39,6 +40,7 @@ function setup(
     "GET /api/settings/options": () => json(options),
     "GET /api/health/ollama": () => json(ollamaReady),
     "GET /api/jobs/sources": () => json(jobSources()),
+    "GET /api/data/summary": () => json(dataSummary()),
     "PUT /api/jobs/sources": (init) => {
       const body = JSON.parse(String(init?.body));
       return json(jobSources({ greenhouse_boards: body.greenhouse_boards, lever_sites: body.lever_sites }));

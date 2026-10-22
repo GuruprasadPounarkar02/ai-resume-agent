@@ -17,6 +17,7 @@ generated/
 *.sqlite3
 *.db-journal
 exports/
+careerpilot-export-*.json
 *.resume.*
 private/
 

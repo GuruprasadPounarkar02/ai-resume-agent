@@ -3,8 +3,11 @@ import { ErrorNotice } from "../components/ErrorNotice";
 import { useApi } from "../hooks/useApi";
 import { api } from "../services/api";
 import { formatDate } from "../utils/format";
+import { Loading } from "../components/Loading";
+import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
 export function CoverLettersPage() {
+  useDocumentTitle("Cover letters");
   const state = useApi(() => api.coverLetters());
   return (
     <div className="page page--wide">
@@ -15,7 +18,7 @@ export function CoverLettersPage() {
       {state.error ? (
         <ErrorNotice error={state.error} onRetry={state.reload} />
       ) : !state.data ? (
-        <p className="muted">Loading…</p>
+        <Loading />
       ) : state.data.length === 0 ? (
         <div className="empty">
           <p>No cover letters yet. Open a job and choose “Draft cover letter”.</p>

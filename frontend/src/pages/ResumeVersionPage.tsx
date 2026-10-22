@@ -8,6 +8,8 @@ import { toApiError, useApi } from "../hooks/useApi";
 import { api, type ApiError } from "../services/api";
 import type { ResumeChange, ResumeVersionDetail } from "../types/api";
 import { formatDate } from "../utils/format";
+import { Loading } from "../components/Loading";
+import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
 type Tab = "changes" | "preview" | "ats";
 
@@ -16,6 +18,7 @@ export function ResumeVersionPage() {
   const versionId = Number(id);
   const navigate = useNavigate();
   const state = useApi(() => api.resumeVersion(versionId));
+  useDocumentTitle(state.data ? `Tailored resume v${state.data.version} · ${state.data.job_title}` : "Tailored resume");
   const [version, setVersion] = useState<ResumeVersionDetail | null>(null);
   const [tab, setTab] = useState<Tab>("changes");
   const [showMaster, setShowMaster] = useState(false);
@@ -40,7 +43,7 @@ export function ResumeVersionPage() {
   if (!version) {
     return (
       <div className="page">
-        <p className="muted">Loading…</p>
+        <Loading />
       </div>
     );
   }

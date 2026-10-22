@@ -3,8 +3,11 @@ import { ErrorNotice } from "../components/ErrorNotice";
 import { useApi } from "../hooks/useApi";
 import { api } from "../services/api";
 import { formatDate } from "../utils/format";
+import { Loading } from "../components/Loading";
+import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
 export function TailoredResumesPage() {
+  useDocumentTitle("Tailored resumes");
   const state = useApi(() => api.resumeVersions());
   return (
     <div className="page page--wide">
@@ -17,7 +20,7 @@ export function TailoredResumesPage() {
       {state.error ? (
         <ErrorNotice error={state.error} onRetry={state.reload} />
       ) : !state.data ? (
-        <p className="muted">Loading…</p>
+        <Loading />
       ) : state.data.length === 0 ? (
         <div className="empty">
           <p>No tailored resumes yet. Open a job and choose “Create tailored resume”.</p>

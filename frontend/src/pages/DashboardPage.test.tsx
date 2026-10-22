@@ -22,7 +22,7 @@ describe("Dashboard", () => {
     expect(within(tile("Jobs found")).getByText("48")).toBeInTheDocument();
     expect(within(tile("New this week")).getByText("12")).toBeInTheDocument();
     expect(within(tile("Applied")).getByText("3")).toBeInTheDocument();
-    expect(tile("Interviews")).toHaveAttribute("href", "/applications?status=interview");
+    expect(tile("Interviews")).toHaveAttribute("href", "/applications?status=interview&status=offer");
     expect(within(tile("Tracked")).getByText("3 still open")).toBeInTheDocument();
     expect(screen.queryByText(/local AI isn't ready/)).not.toBeInTheDocument();
   });

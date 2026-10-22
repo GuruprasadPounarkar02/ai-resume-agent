@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     max_resume_chars_for_llm: int = 16000
 
     frontend_url: str = "http://localhost:5173"
+    # Host names the backend answers to. Requests for any other host are refused, which stops
+    # websites from reaching this local API through DNS rebinding. "testserver" is the name
+    # the automated tests use; it isn't a real address.
+    allowed_hosts: list[str] = Field(default_factory=lambda: ["127.0.0.1", "localhost", "::1", "testserver"])
 
     # Job sources. Keys are optional; a source without its key is shown as "not configured".
     # They are read from backend/.env only and never stored in the database or sent to the browser.

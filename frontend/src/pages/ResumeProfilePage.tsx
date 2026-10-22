@@ -7,6 +7,8 @@ import { useElapsed } from "../hooks/useElapsed";
 import { api, type ApiError } from "../services/api";
 import type { NewerReading, ParseResult, Profile, ResumeSummary } from "../types/api";
 import { formatBytes, formatDate, formatDuration } from "../utils/format";
+import { Loading } from "../components/Loading";
+import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
 type Notice =
   | { kind: "success"; message: string; hint?: string }
@@ -21,6 +23,7 @@ const STATUS_TEXT: Record<ResumeSummary["parse_status"], string> = {
 };
 
 export function ResumeProfilePage() {
+  useDocumentTitle("Resume profile");
   const resumes = useApi(api.resumes);
   const profileState = useApi(api.profile);
   const settings = useApi(api.settings);
@@ -187,7 +190,7 @@ export function ResumeProfilePage() {
         </h2>
 
         {resumes.loading && !resumes.data ? (
-          <p className="muted">Loading…</p>
+          <Loading />
         ) : !master && list.length === 0 ? (
           <FileDrop maxSizeMb={maxMb} busy={busy} onFile={onFile} />
         ) : (
@@ -242,7 +245,7 @@ export function ResumeProfilePage() {
         {profileState.error ? (
           <ErrorNotice error={profileState.error} onRetry={profileState.reload} />
         ) : !profile ? (
-          <p className="muted">Loading…</p>
+          <Loading />
         ) : !profile.exists ? (
           <p className="muted">
             Your profile appears here after your resume has been read. Upload a resume above to start.
@@ -432,7 +435,7 @@ function ResumeCard({
         {textError ? (
           <ErrorNotice error={textError} />
         ) : text === null ? (
-          <p className="muted">Loading…</p>
+          <Loading />
         ) : (
           <pre className="extracted">{text}</pre>
         )}

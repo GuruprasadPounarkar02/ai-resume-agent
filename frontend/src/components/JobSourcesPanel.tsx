@@ -6,6 +6,7 @@ import { formatDate } from "../utils/format";
 import { ErrorNotice } from "./ErrorNotice";
 import { StatusMark } from "./StatusMark";
 import { TagInput } from "./TagInput";
+import { Loading } from "./Loading";
 
 type SaveState = { phase: "idle" } | { phase: "saving" } | { phase: "saved" } | { phase: "failed"; error: ApiError };
 
@@ -63,7 +64,7 @@ export function JobSourcesPanel() {
       {state.error ? (
         <ErrorNotice error={state.error} onRetry={state.reload} />
       ) : !state.data || !draft ? (
-        <p className="muted">Loading…</p>
+        <Loading />
       ) : (
         <>
           <ul className="source-list">

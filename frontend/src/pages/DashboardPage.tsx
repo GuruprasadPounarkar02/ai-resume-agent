@@ -5,6 +5,8 @@ import { api } from "../services/api";
 import type { Dashboard } from "../types/api";
 import { STATUS_LABELS, STAGE_GROUPS, statusTone } from "../utils/applicationLabels";
 import { formatAge, formatDay } from "../utils/format";
+import { Loading } from "../components/Loading";
+import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
 const UPCOMING_LABELS = { deadline: "Deadline", follow_up: "Follow up", interview: "Interview" } as const;
 
@@ -59,6 +61,7 @@ function Pipeline({ data }: { data: Dashboard["applications"] }) {
 }
 
 export function DashboardPage() {
+  useDocumentTitle("Dashboard");
   const state = useApi(api.dashboard);
   const ollama = useApi(api.ollamaStatus);
   const data = state.data;
@@ -82,7 +85,7 @@ export function DashboardPage() {
       {state.error ? (
         <ErrorNotice error={state.error} onRetry={state.reload} />
       ) : !data ? (
-        <p className="muted">Loading…</p>
+        <Loading />
       ) : (
         <>
           {!data.has_profile && (
@@ -113,8 +116,13 @@ export function DashboardPage() {
           <h2 className="section-title">Applications</h2>
           <ul className="stats" aria-label="Applications">
             <Tile label="Tracked" value={data.applications.tracked} to="/applications" note={`${data.applications.active} still open`} />
-            <Tile label="Applied" value={data.applications.submitted} to="/applications?status=applied" />
-            <Tile label="Interviews" value={data.applications.interviews} to="/applications?status=interview" />
+            <Tile
+              label="Applied"
+              value={data.applications.submitted}
+              to="/applications?status=applied&status=assessment&status=interview&status=offer&status=rejected"
+              note="including later stages"
+            />
+            <Tile label="Interviews" value={data.applications.interviews} to="/applications?status=interview&status=offer" />
             <Tile label="Offers" value={data.applications.offers} to="/applications?status=offer" />
           </ul>
 

@@ -9,6 +9,7 @@ import unicodedata
 import uuid
 import zipfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from app.errors import AppError
 
@@ -117,3 +118,15 @@ def write_private_file(path: Path, data: bytes) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as fh:
         fh.write(data)
+
+
+def safe_http_url(value: str | None, limit: int = 1000) -> str:
+    """Keep only plain web links. Anything else (``javascript:``, ``data:``, relative paths,
+    links with a user name in them) becomes "" so it is never rendered as a link."""
+    url = (value or "").strip()
+    if not url or len(url) > limit or any(c.isspace() or ord(c) < 32 for c in url):
+        return ""
+    parts = urlsplit(url)
+    if parts.scheme.lower() not in ("http", "https") or not parts.hostname or "@" in parts.netloc:
+        return ""
+    return url

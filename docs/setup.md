@@ -129,7 +129,9 @@ not part of the download, so keep them when you copy new files in.
 
 | Symptom | Fix |
 | --- | --- |
-| "Can't reach the CareerPilot backend" | The API isn't running. Start it from `backend/` with the `uvicorn` command, with the virtual environment active. |
+| "CareerPilot can't reach its backend" banner | The API isn't running. Start it from `backend/` with the `uvicorn` command, with the virtual environment active, then click **Try again**. |
+| "This address isn't allowed" (`invalid_host`) | Open CareerPilot at `http://127.0.0.1:5173` or `http://localhost:5173`. Other host names are refused on purpose (see `ALLOWED_HOSTS`). |
+| "Changes can only be made from CareerPilot itself" (`forbidden_origin`) | The request came from another website or a local file. Use the CareerPilot page, or send the request without an `Origin` header (curl does this). |
 | "Ollama is not reachable" | Open the Ollama app or run `ollama serve`. Check `OLLAMA_BASE_URL` in `backend/.env`. |
 | "No local model is configured" | Set `OLLAMA_MODEL` in `backend/.env` and restart the backend. |
 | "The model '…' is not installed" | Run `ollama pull <name>`, or set `OLLAMA_MODEL` to a name from `ollama list`. |
@@ -144,4 +146,5 @@ not part of the download, so keep them when you copy new files in.
 | "Greenhouse has no board called …" | Check the company name in **Settings → Job sources**: open the company's careers page and copy the part after `greenhouse.io/`. |
 | A source shows "Showing results fetched at …" | It was asked recently, so CareerPilot reused the stored results to respect the source's limits. Remotive is asked at most every 6 hours. |
 | No jobs appear after a search | Check the search summary: sources may need keys, or your roles may be too narrow. Try "All countries" in the filter, or add roles and company boards in Settings. |
-| Start again with an empty database | Stop the backend and delete `backend/data/careerpilot.db`. It is recreated on next start. |
+| Start again with an empty database | Use **Settings → Your data → Delete everything**. Or stop the backend and delete `backend/data/careerpilot.db`; it is recreated on next start. |
+| Check that everything works after a change | From the project folder: `bash scripts/check.sh`. |

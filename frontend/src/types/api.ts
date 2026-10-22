@@ -759,3 +759,27 @@ export interface Dashboard {
   }[];
   activity: { kind: "application" | "search" | "resume" | "letter"; at: string; text: string; link: string | null }[];
 }
+
+// ----------------------------------------------------------------------------- your data
+
+export type DeleteScope = "generated_files" | "untracked_jobs" | "applications" | "documents" | "everything";
+
+export interface DataSummary {
+  data_folder: string;
+  resumes: number;
+  has_profile: boolean;
+  jobs: number;
+  jobs_untracked: number;
+  tailored_resumes: number;
+  cover_letters: number;
+  applications: number;
+  uploads: { files: number; bytes: number };
+  generated: { files: number; bytes: number };
+  database_bytes: number | null;
+}
+
+export interface DeleteResult {
+  scope: DeleteScope;
+  rows: Record<string, number>;
+  files: number;
+}

@@ -62,6 +62,7 @@ from app.services.job_sources import (
     SourceQuery,
 )
 from app.services.job_sources.base import USER_AGENT
+from app.utils.security import safe_http_url
 from app.utils.timeutil import as_utc, utcnow
 
 logger = logging.getLogger("careerpilot.jobs")
@@ -176,8 +177,9 @@ def normalised_fields(job: SourceJob) -> dict:
         "description_is_snippet": job.description_is_snippet,
         "tags": job.tags[:20],
         "visa_mentions": norm.visa_mentions(description),
-        "apply_url": job.apply_url[:1000],
-        "source_url": job.source_url[:1000],
+        # Only http(s) links are kept, so a source can never inject a javascript: link.
+        "apply_url": safe_http_url(job.apply_url),
+        "source_url": safe_http_url(job.source_url),
         "posted_at": job.posted_at,
         "source_updated_at": job.source_updated_at,
         "closing_date": job.closing_date,
@@ -564,8 +566,8 @@ def to_out(job: Job, sources: dict[str, JobSource], duplicates: list[Job], today
         closing_date=job.closing_date,
         status=status,  # type: ignore[arg-type]
         status_note=note,
-        apply_url=job.apply_url,
-        source_url=job.source_url,
+        apply_url=safe_http_url(job.apply_url),
+        source_url=safe_http_url(job.source_url),
         user_state=job.user_state,  # type: ignore[arg-type]
         description_preview=norm.short(job.description.replace("•", " "), 280),
         has_visa_mention=bool(job.visa_mentions),
@@ -574,7 +576,7 @@ def to_out(job: Job, sources: dict[str, JobSource], duplicates: list[Job], today
                 id=d.id,
                 source=d.source,
                 source_name=sources[d.source].name if d.source in sources else d.source,
-                source_url=d.source_url,
+                source_url=safe_http_url(d.source_url),
             )
             for d in duplicates
         ],

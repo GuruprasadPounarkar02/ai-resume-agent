@@ -25,6 +25,9 @@ In development Vite proxies `/api/*`, so the browser only ever talks to one orig
 | `models/` | SQLAlchemy tables | One file per entity; registered in `models/__init__.py` for Alembic |
 | `schemas/` | Pydantic models | Shared by API and services; validate AI output too |
 
+`middleware.py` runs before every route: it refuses requests for non-local host names and changes sent from other
+websites, and adds no-cache / no-embed headers to API responses (see [privacy.md](privacy.md)).
+
 `main.create_app(settings, llm_service, job_transport)` builds the app. Tests call it with a temporary data directory,
 a fake Ollama transport and a fake job-site transport, so every test gets an isolated database and no network access.
 
@@ -206,8 +209,18 @@ GET /api/dashboard    ──► counts from jobs, applications and their events;
 Jobs carry an `application` reference (id and stage) in list and detail responses; the job's own `user_state` is
 never changed by the tracker. No AI is involved in this part. See [applications.md](applications.md).
 
+## Your data (Phase 8)
+
+`data_service.py` counts what's stored, builds the JSON export, and deletes by scope (`generated_files`,
+`untracked_jobs`, `applications`, `documents`, `everything`) in an order that respects foreign keys, then runs
+`VACUUM` on SQLite. Routes: `GET /api/data/summary`, `GET /api/data/export`, `POST /api/data/delete`.
+
 ## Frontend
 
 React + TypeScript with React Router. `services/api.ts` is a typed client that turns the backend error shape (and
 network failures) into an `ApiError` with a message and hint. `hooks/useApi.ts` provides loading, error and reload
-state. Pages never use mock data; tests mock `fetch` instead.
+state; every page shows `<Loading />`, an `ErrorNotice` with a retry, and an empty state. `layouts/AppLayout.tsx`
+holds the menu (collapsible on phones), a banner when the backend can't be reached (checked every 20 seconds and when
+the tab regains focus), and moves focus to the new page after navigation. `useDocumentTitle` names each tab, and
+`useUnsavedChanges` warns before leaving an editor with unsaved edits. Pages never use mock data; tests mock `fetch`
+instead.

@@ -10,6 +10,9 @@ import type {
   CoverLetterSummary,
   CoverLetterText,
   Dashboard,
+  DataSummary,
+  DeleteResult,
+  DeleteScope,
   Health,
   JobCheck,
   JobDetail,
@@ -185,6 +188,10 @@ export const api = {
     request<ApplicationDetail>(`/api/applications/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteApplication: (id: number) => request<void>(`/api/applications/${id}`, { method: "DELETE" }),
   dashboard: () => request<Dashboard>("/api/dashboard"),
+  dataSummary: () => request<DataSummary>("/api/data/summary"),
+  dataExportUrl: () => `${BASE}/api/data/export`,
+  deleteData: (scope: DeleteScope, confirm: string) =>
+    request<DeleteResult>("/api/data/delete", { method: "POST", body: JSON.stringify({ scope, confirm }) }),
   jobMatch: (id: number) => request<Match>(`/api/jobs/${id}/match`),
   rematchJob: (id: number, use_ai: boolean) =>
     request<Match>(`/api/jobs/${id}/match`, { method: "POST", body: JSON.stringify({ use_ai }) }),

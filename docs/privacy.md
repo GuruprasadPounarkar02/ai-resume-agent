@@ -80,12 +80,46 @@ the source name and number of results. They do not contain
 resume text, prompts, model replies or submitted form values. Validation errors returned to the browser list field
 names, not the values entered.
 
+Automated tests (`backend/tests/test_security.py`) run a full session (upload, reading, tailoring, a cover letter,
+an application with notes) and fail if any resume text, contact detail or note appears in the logs.
+
 ## Network exposure
 
 The backend (`127.0.0.1:8000`) and the dev server (`127.0.0.1:5173`) listen on the loopback address only. Ollama
 listens on `localhost:11434` by default. Do not change these to `0.0.0.0` or expose them through port forwarding:
 CareerPilot is a **single-user application with no authentication**. Adding multi-user access would require
 authentication and per-user data isolation first.
+
+## Protection from other websites
+
+Listening on 127.0.0.1 keeps other computers out, but web pages open in your own browser can still try to send
+requests to it. `backend/app/middleware.py` stops that:
+
+| Protection | What it stops |
+| --- | --- |
+| **Host check**: only `127.0.0.1`, `localhost` and `::1` are answered (`ALLOWED_HOSTS`) | DNS rebinding, where a site points its own domain at 127.0.0.1 to read your local API |
+| **Origin check**: uploads, edits and deletes are refused when a browser says they come from another website | A page quietly posting a form to your local API (simple form posts skip the CORS preflight) |
+| **CORS**: only the CareerPilot frontend may read responses | Other sites reading your data |
+| **Headers** on every API response: `Cache-Control: no-store`, `X-Frame-Options: DENY`, `Cross-Origin-Resource-Policy: same-origin`, `Content-Security-Policy: default-src 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` | Personal data being cached on disk, framed, embedded or sniffed as another type |
+| **Safe links**: job links are shown only if they are plain `http(s)` links (`safe_http_url`) | A job source injecting a `javascript:` link |
+
+Links to job sites open with `rel="noopener noreferrer"`, so the sites don't learn which page you came from.
+
+## Your data: export and deletion
+
+**Settings → Your data** shows where the data folder is and what it holds, and offers:
+
+- **Download my data (JSON)**: profile, settings, the text of each resume, applications with notes and history,
+  tailored resumes, cover letters, and the jobs you've shortlisted, dismissed, tracked or written documents for. The
+  file is named `careerpilot-export-<date>.json`; it contains personal data, so keep it private (the `.gitignore`
+  excludes that name). Uploaded files, generated DOCX files and API keys are not included.
+- **Delete** one of: generated DOCX files (recreated when downloaded again), job listings you haven't acted on, all
+  applications, all tailored resumes and cover letters, or everything (resumes and files, profile, jobs, documents,
+  applications and saved settings). Each needs you to type DELETE (the API needs `"confirm": "DELETE"`).
+
+After deleting, the SQLite file is compacted (`VACUUM`) so deleted text doesn't remain in unused parts of the file. The
+record of requests made to job sites is kept, so their daily limits are still respected; it holds no personal data.
+Files aren't encrypted by CareerPilot: use your operating system's disk encryption for protection at rest.
 
 ## Untrusted input
 

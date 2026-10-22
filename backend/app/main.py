@@ -15,11 +15,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
-from app.api import applications, cover_letters, health, jobs, profiles, resume_versions, resumes
+from app.api import applications, cover_letters, data, health, jobs, profiles, resume_versions, resumes
 from app.api import settings as settings_api
 from app.config import Settings, get_settings
 from app.database import build_engine, build_session_factory, run_migrations
 from app.errors import register_error_handlers
+from app.middleware import install_security
 from app.services.job_search_service import make_client_factory
 from app.services.job_sources import build_sources
 from app.services.llm_service import LLMService
@@ -77,6 +78,7 @@ def create_app(
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Content-Type"],
     )
+    install_security(app, settings.allowed_hosts)
     register_error_handlers(app)
 
     app.include_router(health.router)
@@ -87,6 +89,7 @@ def create_app(
     app.include_router(resume_versions.router)
     app.include_router(cover_letters.router)
     app.include_router(applications.router)
+    app.include_router(data.router)
     return app
 
 
