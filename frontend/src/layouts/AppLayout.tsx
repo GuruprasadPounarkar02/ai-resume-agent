@@ -7,6 +7,7 @@ const NAV = [
   { to: "/profile", label: "Resume profile", end: false },
   { to: "/jobs", label: "Jobs", end: false },
   { to: "/applications", label: "Applications", end: false },
+  { to: "/queue", label: "Apply queue", end: false },
   { to: "/tailored", label: "Tailored resumes", end: false },
   { to: "/letters", label: "Cover letters", end: false },
   { to: "/preflight", label: "Pre-flight check", end: false },

@@ -30,6 +30,7 @@ from app.models import (
     Job,
     JobMatch,
     JobSearchRun,
+    PrepRun,
     Resume,
     ResumeVersion,
 )
@@ -147,6 +148,7 @@ def export(db: Session, settings: Settings) -> dict[str, Any]:
                 "interview_at": a.interview_at.isoformat() if a.interview_at else None,
                 "follow_up_on": a.follow_up_on.isoformat() if a.follow_up_on else None,
                 "notes": a.notes,
+                "resume_choice": a.resume_choice,
                 "resume_version_id": a.resume_version_id,
                 "cover_letter_id": a.cover_letter_id,
                 "created_at": _iso(a.created_at),
@@ -272,6 +274,7 @@ def delete_data(db: Session, settings: Settings, scope: DeleteScope, confirm: st
         run("tailored_resumes", delete(ResumeVersion))
         files = _clear_folder(generated)
     elif scope == "everything":
+        run("prep_runs", delete(PrepRun))
         run("application_events", delete(ApplicationEvent))
         run("applications", delete(Application))
         run("cover_letters", delete(CoverLetter))

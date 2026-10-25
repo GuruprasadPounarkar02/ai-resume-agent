@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     reed_api_key: str = ""
     job_http_timeout_seconds: float = 20.0
 
+    # The "Open and fill" browser assistant (optional; needs requirements-apply.txt).
+    # Keep this false so you can see and check the form; tests run it without a window.
+    browser_headless: bool = False
+
     @field_validator("data_dir", mode="after")
     @classmethod
     def _resolve_data_dir(cls, value: Path) -> Path:

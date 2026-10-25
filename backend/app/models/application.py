@@ -56,6 +56,13 @@ class Application(Base):
     cover_letter_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("cover_letters.id", ondelete="SET NULL"), nullable=True
     )
+    # Which resume to send: "original" (your uploaded master resume, unchanged) or "tailored"
+    # (the linked tailored resume version, once approved).
+    resume_choice: Mapped[str] = mapped_column(String(10), nullable=False, default="original")
+    # Set when the application was prepared by a "Prepare applications" run.
+    prep_run_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("prep_runs.id", ondelete="SET NULL"), nullable=True
+    )
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

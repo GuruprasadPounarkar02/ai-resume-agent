@@ -215,6 +215,24 @@ never changed by the tracker. No AI is involved in this part. See [applications.
 `untracked_jobs`, `applications`, `documents`, `everything`) in an order that respects foreign keys, then runs
 `VACUUM` on SQLite. Routes: `GET /api/data/summary`, `GET /api/data/export`, `POST /api/data/delete`.
 
+## Apply queue and browser assistant (Phase 9)
+
+```
+POST /api/prep-runs ──► select_jobs (score ≥ min, level, not dismissed / closed / duplicate / tracked)
+                    ──► prep_runs + prep_items rows ──► PrepRunner thread (one at a time)
+   per item: application_service.create → resume_version_service.create_version (tailored)
+             → cover_letter_service.create_letter → status Resume generated
+   StoppableLLM raises PrepStopped before the next model call after Stop → the item is undone, left pending
+   startup: running runs → stopped (continuable)
+POST /api/applications/{id}/fill ──► apply_service: readiness check, profile facts, approved files to a temp folder
+   ──► BrowserAssistant (one Playwright worker thread, own Chromium profile)
+       goto page → collect fields in every frame (read-only JS) → form_filler.plan_fill (plain rules)
+       → fill text / attach files only → outline what's left → report; never clicks or submits
+```
+
+`applications` gained `resume_choice` (`original` / `tailored`) and `prep_run_id`; `readiness` is computed from the
+choice and the approval of the linked documents. See [apply_assistant.md](apply_assistant.md).
+
 ## Frontend
 
 React + TypeScript with React Router. `services/api.ts` is a typed client that turns the backend error shape (and

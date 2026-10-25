@@ -15,15 +15,27 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
-from app.api import applications, cover_letters, data, health, jobs, profiles, resume_versions, resumes
+from app.api import (
+    applications,
+    cover_letters,
+    data,
+    health,
+    jobs,
+    prep_runs,
+    profiles,
+    resume_versions,
+    resumes,
+)
 from app.api import settings as settings_api
 from app.config import Settings, get_settings
 from app.database import build_engine, build_session_factory, run_migrations
 from app.errors import register_error_handlers
 from app.middleware import install_security
+from app.services.browser_assistant import BrowserAssistant
 from app.services.job_search_service import make_client_factory
 from app.services.job_sources import build_sources
 from app.services.llm_service import LLMService
+from app.services.prep_service import PrepRunner, recover
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 # httpx logs every request URL at INFO level. Job-source URLs can carry API keys
@@ -46,6 +58,9 @@ def create_app(
     async def lifespan(app: FastAPI):
         if settings.auto_migrate:
             run_migrations(settings)
+        with app.state.session_factory() as db:
+            if recover(db):
+                logger.info("prep_runs_recovered")
         logger.info(
             "startup env=%s ollama=%s model=%s",
             settings.app_env,
@@ -53,6 +68,9 @@ def create_app(
             settings.ollama_model or "(not set)",
         )
         yield
+        app.state.prep_runner.request_stop()
+        app.state.prep_runner.wait(timeout=5)
+        app.state.browser_assistant.shutdown()
         app.state.engine.dispose()
 
     app = FastAPI(
@@ -70,6 +88,8 @@ def create_app(
     app.state.llm_service = llm_service or LLMService.from_settings(settings)
     app.state.job_sources = build_sources(settings)
     app.state.job_client_factory = make_client_factory(settings, job_transport)
+    app.state.prep_runner = PrepRunner(app.state.session_factory, app.state.llm_service, settings)
+    app.state.browser_assistant = BrowserAssistant(settings)
 
     app.add_middleware(
         CORSMiddleware,
@@ -90,6 +110,7 @@ def create_app(
     app.include_router(cover_letters.router)
     app.include_router(applications.router)
     app.include_router(data.router)
+    app.include_router(prep_runs.router)
     return app
 
 

@@ -27,3 +27,7 @@ ignore = ["B008"]  # FastAPI's Depends() in defaults is the intended pattern
 [tool.ruff.lint.isort]
 known-third-party = ["alembic"]
 known-first-party = ["app", "tests"]
+
+[tool.ruff.lint.per-file-ignores]
+# Copies of real application forms are kept as readable HTML.
+"tests/test_browser_assistant.py" = ["E501"]

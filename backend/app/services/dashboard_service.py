@@ -16,6 +16,7 @@ from app.schemas.application import (
     DashboardApplications,
     DashboardJobs,
     DashboardOut,
+    DashboardQueue,
     UpcomingItem,
 )
 from app.services import match_service
@@ -164,6 +165,19 @@ def _activity(db: Session) -> list[ActivityItem]:
     return items[:ACTIVITY_LIMIT]
 
 
+def _queue(db: Session) -> DashboardQueue:
+    from app.services import application_service, prep_service
+
+    states = [i.readiness.state for i in application_service.list_applications(db).items]
+    run = prep_service.latest(db)
+    queue = DashboardQueue(needs_review=states.count("needs_review"), ready=states.count("ready"))
+    if run is not None:
+        queue.run_status = run.status
+        queue.run_total = len(run.items)
+        queue.run_done = sum(1 for i in run.items if i.status in ("done", "skipped", "failed"))
+    return queue
+
+
 def dashboard(db: Session, *, today: date | None = None, now: datetime | None = None) -> DashboardOut:
     today = today or date.today()
     now = now or datetime.now(UTC)
@@ -172,6 +186,7 @@ def dashboard(db: Session, *, today: date | None = None, now: datetime | None = 
         has_profile=match_service.context(db) is not None,
         jobs=_job_counts(db, now),
         applications=_application_counts(db, apps),
+        queue=_queue(db),
         upcoming=_upcoming(apps, today),
         activity=_activity(db),
     )

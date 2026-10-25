@@ -17,6 +17,9 @@ export function application(overrides: Partial<Application> = {}): Application {
     notes: "",
     resume_version: null,
     cover_letter: null,
+    resume_choice: "original",
+    readiness: { state: "ready", resume: "ready", letter: "none", todo: [] },
+    prep_run_id: null,
     job_status: "active",
     match_score: 82,
     follow_up_due: false,
@@ -88,6 +91,7 @@ export function dashboard(overrides: Partial<Dashboard> = {}): Dashboard {
       offers: 0,
       active: 3,
     },
+    queue: { needs_review: 2, ready: 1, run_status: null, run_done: 0, run_total: 0 },
     upcoming: [
       {
         application_id: 3,
@@ -115,3 +119,69 @@ export function dashboard(overrides: Partial<Dashboard> = {}): Dashboard {
     ...overrides,
   };
 }
+
+export function prepRun(overrides: Partial<import("../types/api").PrepRun> = {}): import("../types/api").PrepRun {
+  return {
+    id: 1,
+    status: "running",
+    criteria: { min_score: 70, limit: 3, levels: [], resume_mode: "tailored", cover_letter: true, use_ai: true },
+    message: "",
+    counts: { pending: 1, working: 1, done: 1, skipped: 0, failed: 0 },
+    total: 3,
+    current: {
+      id: 2,
+      position: 1,
+      job_id: 2,
+      job_title: "Junior Backend Engineer",
+      company: "Contoso",
+      match_score: 81,
+      status: "working",
+      step: "Tailoring your resume",
+      message: "",
+      application_id: null,
+      started_at: "2026-10-25T12:00:00Z",
+      finished_at: null,
+    },
+    items: [
+      { id: 1, position: 0, job_id: 1, job_title: "Graduate Python Developer", company: "Harbour Analytics", match_score: 90, status: "done", step: "", message: "Ready to review: tailored resume v1 and cover letter v1.", application_id: 3, started_at: null, finished_at: null },
+      { id: 2, position: 1, job_id: 2, job_title: "Junior Backend Engineer", company: "Contoso", match_score: 81, status: "working", step: "Tailoring your resume", message: "", application_id: null, started_at: null, finished_at: null },
+      { id: 3, position: 2, job_id: 3, job_title: "Python Developer Intern", company: "Fabrikam", match_score: 75, status: "pending", step: "", message: "", application_id: null, started_at: null, finished_at: null },
+    ],
+    can_continue: false,
+    created_at: "2026-10-25T12:00:00Z",
+    started_at: "2026-10-25T12:00:00Z",
+    finished_at: null,
+    ...overrides,
+  };
+}
+
+export const preview = {
+  jobs: [
+    { job_id: 1, job_title: "Graduate Python Developer", company: "Harbour Analytics", match_score: 90, experience_level: "graduate" },
+    { job_id: 2, job_title: "Junior Backend Engineer", company: "Contoso", match_score: 81, experience_level: "junior" },
+  ],
+  skipped_tracked: 1,
+  total_matching: 3,
+};
+
+export const applyPack = {
+  resume: { kind: "original" as const, name: "cv.pdf", ready: true },
+  cover_letter: null,
+  answers: [{ question: "Email", answer: "alex.morgan@example.com" }],
+  ask_yourself: [{ question: "Right to work and visa sponsorship", note: "Only you can answer this." }],
+  apply_url: "https://boards.greenhouse.io/acme/jobs/1",
+  assistant_available: true,
+  assistant_message: "Ready.",
+  can_fill: true,
+  why_not: [] as string[],
+};
+
+export const fillReport = {
+  url: "https://boards.greenhouse.io/acme/jobs/1",
+  form_found: true,
+  filled: [{ label: "Email", what: "Email" }],
+  uploaded: [{ label: "Resume/CV", what: "Resume: cv.pdf" }],
+  needs_you: [{ label: "Will you require visa sponsorship?", reason: "Answer this yourself." }],
+  optional_left: 2,
+  message: "Filled 2 fields. 1 needs you (outlined in orange). Check everything, then press Submit yourself.",
+};

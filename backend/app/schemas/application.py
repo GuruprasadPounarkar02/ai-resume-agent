@@ -36,6 +36,9 @@ PREPARING = ("discovered", "shortlisted", "resume_generated", "ready_to_review")
 SUBMITTED = ("applied", "assessment", "interview", "offer")
 CLOSED = ("offer", "rejected", "withdrawn")
 
+# "original": your uploaded master resume, unchanged. "tailored": the linked tailored resume, once approved.
+ResumeChoice = Literal["original", "tailored"]
+
 ApplicationSort = Literal[
     "updated", "created", "deadline", "follow_up", "applied", "interview", "company", "status"
 ]
@@ -77,6 +80,8 @@ class ApplicationCreate(_Fields):
     confirm_applied: bool = False
     # Link the latest approved tailored resume and cover letter for the job, when no ids are given.
     link_latest: bool = True
+    # Default: "tailored" when a tailored resume ends up linked, otherwise "original".
+    resume_choice: ResumeChoice | None = None
 
     _url = field_validator("apply_url")(_clean_url)
 
@@ -93,6 +98,7 @@ class ApplicationUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=10000)
     resume_version_id: int | None = None
     cover_letter_id: int | None = None
+    resume_choice: ResumeChoice | None = None
     job_title: str | None = Field(default=None, max_length=300)
     company: str | None = Field(default=None, max_length=200)
     location: str | None = Field(default=None, max_length=300)
@@ -113,6 +119,17 @@ class DocumentRef(BaseModel):
     id: int
     version: int
     status: Literal["draft", "approved"]
+
+
+class Readiness(BaseModel):
+    """Whether everything you've chosen to send is approved, so the form can be filled."""
+
+    # needs_review: something to approve or add; ready: can be opened and filled;
+    # applied: you've applied; closed: rejected or withdrawn
+    state: Literal["needs_review", "ready", "applied", "closed"]
+    resume: Literal["ready", "draft", "missing"]
+    letter: Literal["ready", "draft", "none"]
+    todo: list[str]
 
 
 class ApplicationSuggestion(BaseModel):
@@ -147,6 +164,9 @@ class ApplicationOut(BaseModel):
     notes: str
     resume_version: DocumentRef | None
     cover_letter: DocumentRef | None
+    resume_choice: ResumeChoice
+    readiness: Readiness
+    prep_run_id: int | None
     # active | closed | unknown, from the job listing; None when not linked to a job in your list.
     job_status: str | None
     match_score: int | None
@@ -215,9 +235,19 @@ class ActivityItem(BaseModel):
     link: str | None = None
 
 
+class DashboardQueue(BaseModel):
+    needs_review: int
+    ready: int
+    # The latest "Prepare applications" run, if any.
+    run_status: str | None = None
+    run_done: int = 0
+    run_total: int = 0
+
+
 class DashboardOut(BaseModel):
     has_profile: bool
     jobs: DashboardJobs
     applications: DashboardApplications
+    queue: DashboardQueue
     upcoming: list[UpcomingItem]
     activity: list[ActivityItem]

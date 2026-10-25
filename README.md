@@ -5,10 +5,10 @@ graduate and junior roles, explains how well you match each one, and drafts trut
 for you to review. All AI runs on your own computer through [Ollama](https://ollama.com) — no OpenAI, Anthropic or other
 paid AI API is used.
 
-> **Status: the MVP is complete (Phases 1–8).** Resume reading with evidence checks, job discovery from six real
+> **Status: all nine phases are complete.** Resume reading with evidence checks, job discovery from six real
 > sources, explainable match scores, claim-checked tailored resumes and cover letters, the application tracker,
-> the dashboard, and data export and deletion all run and are tested. How each acceptance criterion was checked is in
-> [docs/acceptance.md](docs/acceptance.md). Optional extras are listed under [Future improvements](#future-improvements).
+> the dashboard, data export and deletion, and the apply queue with its browser assistant all run and are tested.
+> How each acceptance criterion was checked is in [docs/acceptance.md](docs/acceptance.md).
 
 ## The problem
 
@@ -104,6 +104,16 @@ the repetitive parts while keeping you in control: it never invents experience, 
   resume and cover letter you sent; and see every change in its history. One application per job (copies of the
   same listing count as one). Filter by stage, search, sort, or show only what needs attention. Details:
   [docs/applications.md](docs/applications.md).
+- **Apply queue** — press **Prepare applications** and leave it: CareerPilot picks your best-matching jobs (by score,
+  level and limit you choose) and, in the background, adds each to your tracker and makes a tailored resume (or uses
+  your **original resume**, if you prefer) and a cover letter, all waiting for your review. **Stop** at any time
+  (the job in progress is undone) and **Continue** later. The queue then shows what needs review, what's ready to
+  apply, and what you've sent. Details: [docs/apply_assistant.md](docs/apply_assistant.md).
+- **Open and fill** (optional browser assistant) — opens the employer's application page in a separate browser window,
+  fills in your details from your saved profile, attaches your approved resume and cover letter, outlines what's left
+  for you, and stops. It never submits, never ticks boxes, and never answers right-to-work, visa, salary or
+  equal-opportunities questions. You check the form, press Submit on the site, then confirm in CareerPilot. Works best
+  on Greenhouse and Lever forms.
 - **Settings** — choose target countries, role levels (graduate, fresher, junior, entry-level, internship), job titles,
   work modes, keywords, a minimum match score and the match score weights; turn job sources on or off, see whether
   their keys are set and how many requests were used today, and add the companies whose Greenhouse or Lever careers
@@ -146,12 +156,14 @@ the repetitive parts while keeping you in control: it never invents experience, 
      writing       tailoring + claim_validator → resume_docx + ats_checker
                    cover_letter_service + letter_checker → resume_docx
      tracking      application_service · dashboard_service · data_service (export, delete)
+     applying      prep_service (background runs) · apply_service + form_filler + browser_assistant
      llm_service   the only code that talks to the model: timeouts, JSON schema, validation
    models/ + alembic/  ──►  SQLite database          backend/data/careerpilot.db
                        ──►  uploaded resumes        backend/data/uploads/   (random names, owner-only)
                        ──►  generated DOCX files    backend/data/generated/
         │
         ├──► Ollama (localhost:11434) running the model you chose — no cloud AI
+        ├──► Optional: the assistant's own Chromium window (Playwright), opened by "Open and fill"
         └──► Job sites over HTTPS (Adzuna, Reed, Greenhouse, Lever, Remotive, Arbeitnow),
              only when you click "Search now" or "Check if still open"
 ```
@@ -180,40 +192,43 @@ backend/
     errors.py            error shape and handlers
     middleware.py        local-host / same-site checks and response headers
     api/                 health.py, settings.py, resumes.py, profiles.py, jobs.py, resume_versions.py,
-                         cover_letters.py, applications.py (+ dashboard), data.py, deps.py
+                         cover_letters.py, applications.py (+ dashboard, apply), data.py, prep_runs.py, deps.py
     models/              app_setting.py, resume.py, candidate.py, job.py, match.py, resume_version.py,
-                         cover_letter.py, application.py
+                         cover_letter.py, application.py, prep_run.py
     repositories/        settings, resume, candidate and job data access
     schemas/             settings.py, resume.py, candidate.py, job.py, match.py, tailoring.py, cover_letter.py,
-                         application.py, data.py (Pydantic models)
+                         application.py, data.py, prep.py, apply.py (Pydantic models)
     services/            llm_service.py, resume_parser.py, resume_sections.py (rule-based reading),
                          profile_extractor.py, resume_service.py,
                          job_sources/ (one adapter per site), job_normalizer.py, job_search_service.py,
                          job_requirements.py, matching.py (scoring), match_service.py, preferences.py,
                          tailoring.py, claim_validator.py, resume_docx.py, ats_checker.py,
                          resume_version_service.py, letter_checker.py, cover_letter_service.py,
-                         application_service.py, dashboard_service.py, data_service.py
+                         application_service.py, dashboard_service.py, data_service.py, prep_service.py,
+                         apply_service.py, form_filler.py, browser_assistant.py
     utils/               security.py (upload checks, safe storage, safe links), text_processing.py, timeutil.py
   alembic/               migrations
   tests/                 pytest suite (Ollama is faked)
   requirements.txt       runtime dependencies
   requirements-dev.txt   + pytest, ruff
+  requirements-apply.txt optional: Playwright for the browser assistant
   .env.example
 frontend/
   src/
     pages/               DashboardPage, PreflightPage, ResumeProfilePage, JobsPage, JobDetailPage,
                          ResumeVersionPage, TailoredResumesPage, CoverLetterPage, CoverLettersPage,
-                         ApplicationsPage, ApplicationPage, SettingsPage (+ tests)
+                         ApplicationsPage, ApplicationPage, ApplyQueuePage, SettingsPage (+ tests)
     components/          FileDrop, ProfileEditor, SkillsEditor, JobCard, MatchPanel, ScoreBadge, TailorPanel,
                          ChangeCard, ResumePreview, AtsReportView, CoverLetterPanel, ApplicationPanel,
-                         StatusBadge, DataPanel, Loading, JobSourcesPanel, …
+                         StatusBadge, DataPanel, Loading, ApplyPanel, FillReportView, SubmittedConfirm,
+                         JobSourcesPanel, …
     services/api.ts      typed API client
     hooks/               useApi (loading / error / reload), useDocumentTitle, useUnsavedChanges, useElapsed
     layouts/AppLayout.tsx  menu, backend-offline banner, focus on page change
     types/api.ts
 scripts/check.sh         runs every automated check
 docs/                    setup.md, architecture.md, privacy.md, job_sources.md, matching.md, tailoring.md,
-                         cover_letters.md, applications.md, acceptance.md
+                         cover_letters.md, applications.md, apply_assistant.md, acceptance.md
 ```
 
 ## Prerequisites
@@ -275,6 +290,18 @@ Open <http://127.0.0.1:5173> and choose **Pre-flight check** in the menu. It sho
 have clicked **Run test prompt**. Then open **Resume profile** and upload your resume. Reading it with a 7B model
 on a laptop usually takes one to three minutes.
 
+### 4. Optional: the browser assistant
+
+For **Open and fill**, install Playwright and its browser once (about 150 MB), from `backend` with the virtual
+environment active, then restart the backend:
+
+```bash
+pip install -r requirements-apply.txt
+python -m playwright install chromium
+```
+
+Everything else works without it.
+
 ### Verify the Ollama connection from the command line
 
 ```bash
@@ -324,6 +351,7 @@ need.
 | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | *(empty)* | Free Adzuna API key; Adzuna is skipped without it |
 | `REED_API_KEY` | *(empty)* | Free Reed API key (UK jobs); Reed is skipped without it |
 | `JOB_HTTP_TIMEOUT_SECONDS` | `20` | How long to wait for a job source to answer |
+| `BROWSER_HEADLESS` | `false` | Hide the browser assistant's window (testing only; you need to see the form to submit it) |
 
 ## Job sources
 
@@ -357,7 +385,8 @@ Or step by step:
 ```bash
 # backend (with the virtual environment active)
 cd backend
-pytest                 # the real-Ollama and real-job-site checks are skipped
+pytest                 # the real-Ollama and real-job-site checks are skipped; the browser-assistant
+                       # tests run only when Playwright and its Chromium are installed
 ruff check .
 ruff format --check .
 
@@ -403,6 +432,9 @@ To run them by hand: `cd backend && alembic upgrade head`. To add one after chan
   compacted after deleting.
 - Job-source API keys live only in `backend/.env`: never in the database, the browser, exports or the logs.
 - Automated tests check that resume text, contact details and application notes never appear in the logs.
+- The browser assistant uses its own browser profile (`backend/data/browser-profile`), so it can't see your everyday
+  browser's logins or history. It sends your details only to the employer page you chose to open, and nothing is
+  submitted until you press that site's Submit button.
 
 Which parts contact the internet: only job discovery, and only when you click **Search now** or **Check if still
 open**. It sends your target roles (and, for Adzuna, countries) to the sources you have turned on — never your
@@ -412,6 +444,11 @@ resume or profile. Everything else at runtime stays on `localhost`. Installing d
 ## Known limitations
 
 - Tracker reminders (deadlines, follow-ups, interviews) show only inside the app; there are no notifications.
+- The browser assistant matches form fields by their labels and works best on Greenhouse and Lever forms. Pages that
+  need you to sign in or press an Apply button first can't be filled until you get to the form. Always check the form
+  before submitting.
+- Preparing applications runs on your computer with your local model: with a 7B model it takes a few minutes per
+  job, and the computer, backend and Ollama need to stay on.
 - Files in `backend/data` aren't encrypted by CareerPilot. Use your operating system's disk encryption (FileVault,
   BitLocker) to protect them at rest.
 - The export doesn't include the uploaded resume files or generated DOCX files (they're in the data folder), and there
@@ -449,11 +486,12 @@ resume or profile. Everything else at runtime stays on `localhost`. Installing d
 | 6 | Cover-letter drafts with claim checks, editing, approval and DOCX download | **Done** |
 | 7 | Application tracker and dashboard statistics | **Done** |
 | 8 | Consistency, loading and error states, privacy protections, data export and deletion, more tests, docs, clean-install check | **Done** |
-| 9 | Optional extras (below) | Later |
+| 9 | Apply queue: background preparation with stop and continue, original or tailored resume, Open-and-fill browser assistant | **Done** |
 
 ## Future improvements
 
-- Scheduled job searches in the background, with in-app or desktop notifications for new matches and due follow-ups.
+- Scheduled job searches and preparation runs (for example every morning), with notifications for new matches and
+  due follow-ups.
 - Local embeddings (through Ollama) for meaning-based skill matching alongside the current name-based matching.
 - Importing an export file, to move CareerPilot to another computer.
 - Editing a tailored resume's wording inside the app.

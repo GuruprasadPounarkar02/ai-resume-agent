@@ -20,7 +20,8 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.errors import AppError
-from app.models import Application, ApplicationEvent, CoverLetter, Job, ResumeVersion
+from app.models import Application, ApplicationEvent, CoverLetter, Job, Resume, ResumeVersion
+from app.repositories import candidate_repository, resume_repository
 from app.schemas.application import (
     PREPARING,
     STATUS_LABELS,
@@ -35,6 +36,7 @@ from app.schemas.application import (
     ApplicationSuggestion,
     ApplicationUpdate,
     DocumentRef,
+    Readiness,
 )
 from app.services import match_service
 from app.utils.security import safe_http_url
@@ -226,6 +228,7 @@ def create(db: Session, payload: ApplicationCreate, *, today: date | None = None
         notes=payload.notes.strip(),
         resume_version_id=version.id if version else None,
         cover_letter_id=letter.id if letter else None,
+        resume_choice=payload.resume_choice or ("tailored" if version else "original"),
     )
     _event(row, "created", f"Started tracking as {STATUS_LABELS[payload.status]}", None, payload.status)
     db.add(row)
@@ -265,6 +268,11 @@ def update(
             v = _resume_version(db, payload.resume_version_id, row.job_id)
             changes.append(f"Tailored resume v{v.version} linked")
         row.resume_version_id = payload.resume_version_id
+    if "resume_choice" in sent and payload.resume_choice and payload.resume_choice != row.resume_choice:
+        row.resume_choice = payload.resume_choice
+        changes.append(
+            "Sending your original resume" if row.resume_choice == "original" else "Sending a tailored resume"
+        )
     if "cover_letter_id" in sent and payload.cover_letter_id != row.cover_letter_id:
         if payload.cover_letter_id is None:
             changes.append("Cover letter unlinked")
@@ -371,6 +379,38 @@ def _flags(row: Application, today: date) -> dict[str, bool]:
     }
 
 
+def readiness(
+    row: Application, version: ResumeVersion | None, letter: CoverLetter | None, has_resume_file: bool
+) -> Readiness:
+    todo: list[str] = []
+    if row.resume_choice == "original":
+        resume = "ready" if has_resume_file else "missing"
+        if not has_resume_file:
+            todo.append("Upload your resume on the Resume profile page")
+    elif version is None:
+        resume = "missing"
+        todo.append("Create a tailored resume, or choose your original resume")
+    elif version.status != "approved":
+        resume = "draft"
+        todo.append("Review and approve the tailored resume")
+    else:
+        resume = "ready"
+    if letter is None:
+        letter_state = "none"
+    elif letter.status != "approved":
+        letter_state = "draft"
+        todo.append("Review and approve the cover letter, or unlink it")
+    else:
+        letter_state = "ready"
+    if row.status in SUBMITTED:
+        state = "applied"
+    elif row.status in ("rejected", "withdrawn"):
+        state = "closed"
+    else:
+        state = "ready" if not todo else "needs_review"
+    return Readiness(state=state, resume=resume, letter=letter_state, todo=todo)  # type: ignore[arg-type]
+
+
 def _out(
     row: Application,
     today: date,
@@ -379,8 +419,11 @@ def _out(
     versions: dict[int, ResumeVersion],
     letters: dict[int, CoverLetter],
     scores: dict[int, int],
+    has_resume_file: bool,
 ) -> ApplicationOut:
     job = jobs.get(row.job_id) if row.job_id else None
+    version = versions.get(row.resume_version_id) if row.resume_version_id else None
+    letter = letters.get(row.cover_letter_id) if row.cover_letter_id else None
     return ApplicationOut(
         id=row.id,
         job_id=row.job_id,
@@ -397,6 +440,9 @@ def _out(
         notes=row.notes,
         resume_version=_ref(versions.get(row.resume_version_id)) if row.resume_version_id else None,
         cover_letter=_ref(letters.get(row.cover_letter_id)) if row.cover_letter_id else None,
+        resume_choice=row.resume_choice,  # type: ignore[arg-type]
+        readiness=readiness(row, version, letter, has_resume_file),
+        prep_run_id=row.prep_run_id,
         job_status=job.status if job else None,
         match_score=scores.get(row.job_id) if row.job_id else None,
         created_at=as_utc(row.created_at),  # type: ignore[arg-type]
@@ -421,7 +467,22 @@ def _context(db: Session, rows: list[Application]):
         else {}
     )
     scores = {k: v.overall_score for k, v in match_service.summaries(db, job_ids).items()}
-    return {"jobs": jobs, "versions": versions, "letters": letters, "scores": scores}
+    return {
+        "jobs": jobs,
+        "versions": versions,
+        "letters": letters,
+        "scores": scores,
+        "has_resume_file": original_resume(db) is not None,
+    }
+
+
+def original_resume(db: Session) -> Resume | None:
+    """The resume your profile was built from, or the master resume."""
+    profile = candidate_repository.get_profile(db)
+    resume = (
+        resume_repository.get(db, profile.source_resume_id) if profile and profile.source_resume_id else None
+    )
+    return resume or resume_repository.get_master(db)
 
 
 def detail(db: Session, row: Application, *, today: date | None = None) -> ApplicationDetail:
@@ -551,3 +612,8 @@ def refs_for_jobs(db: Session, jobs: list[Job]) -> dict[int, ApplicationRef]:
         if a is not None:
             out[j.id] = ApplicationRef(id=a.id, status=a.status, status_label=STATUS_LABELS[a.status])  # type: ignore[arg-type]
     return out
+
+
+# Public names for other services (the batch preparation runner).
+existing_for_job = _existing_for_job
+add_event = _event

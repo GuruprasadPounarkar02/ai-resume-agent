@@ -30,7 +30,7 @@ the optional tests (`RUN_OLLAMA_TESTS=1`, `RUN_JOB_SOURCE_TESTS=1`) or the **Pre
 | 21 | README has working setup instructions | Met | Followed literally in an empty folder (criterion 1) |
 | 22 | No paid AI API required | Met | The only AI client is `llm_service.py`, which talks to Ollama; nothing else calls an AI service |
 | 23 | No real credentials or private documents committed | Met | `.gitignore` excludes `.env`, `backend/data`, databases, exports and logs; every release package is scanned for personal data, `.env` files, databases and documents before it is made |
-| 24 | Nothing submitted without approval | Met | CareerPilot has no code that submits applications; resumes and letters must be approved before download; marking a job as applied needs explicit confirmation (`test_applications_api.py::test_applied_needs_confirmation`) |
+| 24 | Nothing submitted without approval | Met | CareerPilot has no code that submits applications. Background preparation approves nothing (`test_prep_runs_api.py`); the browser assistant only types and attaches files, and tests on local copies of Greenhouse and Lever forms check that nothing is ever submitted and that right-to-work, visa, salary and consent fields stay untouched (`test_browser_assistant.py`); resumes and letters must be approved before they're sent; marking a job as applied needs explicit confirmation (`test_applications_api.py::test_applied_needs_confirmation`) |
 
 ## Known gaps
 

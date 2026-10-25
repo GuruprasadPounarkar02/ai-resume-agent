@@ -1,0 +1,6 @@
+# Optional: the "Open and fill" browser assistant.
+# Install with:   pip install -r requirements-apply.txt
+#                 python -m playwright install chromium
+# Everything else in CareerPilot works without it.
+# Pinned to the version the assistant was tested with.
+playwright==1.56.0

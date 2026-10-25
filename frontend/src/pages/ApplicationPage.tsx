@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { ApplyPanel } from "../components/ApplyPanel";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { StatusBadge } from "../components/StatusBadge";
 import { toApiError, useApi } from "../hooks/useApi";
@@ -203,6 +204,15 @@ export function ApplicationPage() {
 
       <div className="app-layout">
         <div className="app-column">
+          <ApplyPanel
+            app={app}
+            busy={busy}
+            onChange={(body, message) => send(body, message)}
+            onSubmitted={() => {
+              choose("applied");
+              document.getElementById("stage-heading")?.scrollIntoView({ block: "start" });
+            }}
+          />
           <section className="panel" aria-labelledby="stage-heading">
             <h2 id="stage-heading">Stage</h2>
             <div className="stage-picker">

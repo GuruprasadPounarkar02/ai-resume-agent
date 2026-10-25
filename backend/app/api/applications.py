@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
+from app.api.deps import get_app_settings
+from app.config import Settings
 from app.database import get_db
 from app.schemas.application import (
     ApplicationCreate,
@@ -13,8 +15,10 @@ from app.schemas.application import (
     ApplicationUpdate,
     DashboardOut,
 )
+from app.schemas.apply import ApplyPackOut, FillReport
 from app.services import application_service as service
-from app.services import dashboard_service
+from app.services import apply_service, dashboard_service
+from app.services.browser_assistant import BrowserAssistant
 
 router = APIRouter(tags=["applications"])
 
@@ -70,6 +74,35 @@ def update_application(
 def delete_application(application_id: int, db: Session = Depends(get_db)) -> Response:
     service.delete(db, service.get_or_404(db, application_id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def get_assistant(request: Request) -> BrowserAssistant:
+    return request.app.state.browser_assistant
+
+
+@router.get(
+    "/api/applications/{application_id}/apply-pack",
+    response_model=ApplyPackOut,
+    summary="What the browser assistant would use for this application",
+)
+def apply_pack(
+    application_id: int, db: Session = Depends(get_db), assistant: BrowserAssistant = Depends(get_assistant)
+) -> ApplyPackOut:
+    return apply_service.pack_summary(db, assistant, service.get_or_404(db, application_id))
+
+
+@router.post(
+    "/api/applications/{application_id}/fill",
+    response_model=FillReport,
+    summary="Open the application page in the assistant's browser and fill it (never submits)",
+)
+def fill_application(
+    application_id: int,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+    assistant: BrowserAssistant = Depends(get_assistant),
+) -> FillReport:
+    return apply_service.fill(db, settings, assistant, service.get_or_404(db, application_id))
 
 
 @router.get("/api/dashboard", response_model=DashboardOut, summary="Dashboard numbers and lists")

@@ -60,6 +60,40 @@ function Pipeline({ data }: { data: Dashboard["applications"] }) {
   );
 }
 
+function QueueSummary({ queue }: { queue: Dashboard["queue"] }) {
+  const running = queue.run_status === "running" || queue.run_status === "stopping";
+  if (!running && queue.needs_review === 0 && queue.ready === 0 && !queue.run_status) {
+    return (
+      <section className="panel queue-summary" aria-labelledby="queue-heading">
+        <h2 id="queue-heading">Apply queue</h2>
+        <p className="muted">
+          Prepare several applications at once: tailored resumes and cover letters made in the background, ready for you
+          to review.
+        </p>
+        <Link className="button button--quiet" to="/queue">
+          Prepare applications
+        </Link>
+      </section>
+    );
+  }
+  return (
+    <section className="panel queue-summary" aria-labelledby="queue-heading">
+      <h2 id="queue-heading">Apply queue</h2>
+      {running && (
+        <p role="status">
+          Preparing applications: {queue.run_done} of {queue.run_total} done.
+        </p>
+      )}
+      <p>
+        <strong>{queue.needs_review}</strong> to review · <strong>{queue.ready}</strong> ready to apply
+      </p>
+      <Link className="button button--quiet" to="/queue">
+        Open the apply queue
+      </Link>
+    </section>
+  );
+}
+
 export function DashboardPage() {
   useDocumentTitle("Dashboard");
   const state = useApi(api.dashboard);
@@ -125,6 +159,8 @@ export function DashboardPage() {
             <Tile label="Interviews" value={data.applications.interviews} to="/applications?status=interview&status=offer" />
             <Tile label="Offers" value={data.applications.offers} to="/applications?status=offer" />
           </ul>
+
+          <QueueSummary queue={data.queue} />
 
           <div className="dashboard-grid">
             <div className="dashboard-grid__main">

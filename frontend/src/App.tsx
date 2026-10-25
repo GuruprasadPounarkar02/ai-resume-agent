@@ -3,6 +3,7 @@ import { useDocumentTitle } from "./hooks/useDocumentTitle";
 import { AppLayout } from "./layouts/AppLayout";
 import { ApplicationPage } from "./pages/ApplicationPage";
 import { ApplicationsPage } from "./pages/ApplicationsPage";
+import { ApplyQueuePage } from "./pages/ApplyQueuePage";
 import { CoverLetterPage } from "./pages/CoverLetterPage";
 import { CoverLettersPage } from "./pages/CoverLettersPage";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -40,6 +41,7 @@ export function App() {
         <Route path="letters/:id" element={<CoverLetterPage />} />
         <Route path="applications" element={<ApplicationsPage />} />
         <Route path="applications/:id" element={<ApplicationPage />} />
+        <Route path="queue" element={<ApplyQueuePage />} />
         <Route path="preflight" element={<PreflightPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFound />} />

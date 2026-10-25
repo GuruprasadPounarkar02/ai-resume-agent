@@ -105,6 +105,21 @@ requests to it. `backend/app/middleware.py` stops that:
 
 Links to job sites open with `rel="noopener noreferrer"`, so the sites don't learn which page you came from.
 
+## Apply queue and browser assistant
+
+Preparing applications in the background uses only your local model and the local database, exactly like tailoring
+and cover letters one at a time. **Open and fill** opens the employer's page you chose in a separate Chromium window
+and types facts from your saved profile into it, and attaches your approved files; this is the only feature that puts
+your details on another website, and only that one page. Nothing is sent until you press the site's Submit button.
+
+- The assistant's browser has its own profile in `backend/data/browser-profile`: it can't see your everyday browser's
+  cookies, logins, saved passwords or history. Delete that folder to clear anything you signed in to there.
+- It never answers right-to-work, visa, salary, notice, relocation, clearance or equal-opportunities questions, and
+  never ticks consent boxes.
+- No AI reads the employer's page; fields are matched with plain rules, so text on the page can't instruct anything.
+- Your files are copied to `backend/data/apply-tmp` for the upload and deleted straight afterwards.
+- History and logs record that a form was opened and how many fields were filled, never the values.
+
 ## Your data: export and deletion
 
 **Settings → Your data** shows where the data folder is and what it holds, and offers:

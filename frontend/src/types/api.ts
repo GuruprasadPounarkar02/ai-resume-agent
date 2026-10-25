@@ -642,6 +642,15 @@ export interface DocumentRef {
   status: "draft" | "approved";
 }
 
+export type ResumeChoice = "original" | "tailored";
+
+export interface Readiness {
+  state: "needs_review" | "ready" | "applied" | "closed";
+  resume: "ready" | "draft" | "missing";
+  letter: "ready" | "draft" | "none";
+  todo: string[];
+}
+
 export interface Application {
   id: number;
   job_id: number | null;
@@ -658,6 +667,9 @@ export interface Application {
   notes: string;
   resume_version: DocumentRef | null;
   cover_letter: DocumentRef | null;
+  resume_choice: ResumeChoice;
+  readiness: Readiness;
+  prep_run_id: number | null;
   job_status: string | null;
   match_score: number | null;
   follow_up_due: boolean;
@@ -731,6 +743,7 @@ export interface ApplicationUpdate {
   notes?: string;
   resume_version_id?: number | null;
   cover_letter_id?: number | null;
+  resume_choice?: ResumeChoice;
   job_title?: string;
   company?: string;
   location?: string;
@@ -748,6 +761,7 @@ export interface Dashboard {
     offers: number;
     active: number;
   };
+  queue: { needs_review: number; ready: number; run_status: string | null; run_done: number; run_total: number };
   upcoming: {
     application_id: number;
     job_title: string;
@@ -782,4 +796,73 @@ export interface DeleteResult {
   scope: DeleteScope;
   rows: Record<string, number>;
   files: number;
+}
+
+// ----------------------------------------------------------------------------- prepare and apply
+
+export interface PrepCriteria {
+  min_score: number;
+  limit: number;
+  levels: ExperienceLevel[];
+  resume_mode: ResumeChoice;
+  cover_letter: boolean;
+  use_ai: boolean;
+}
+
+export interface PrepPreview {
+  jobs: { job_id: number; job_title: string; company: string; match_score: number; experience_level: string }[];
+  skipped_tracked: number;
+  total_matching: number;
+}
+
+export interface PrepItem {
+  id: number;
+  position: number;
+  job_id: number | null;
+  job_title: string;
+  company: string;
+  match_score: number | null;
+  status: "pending" | "working" | "done" | "skipped" | "failed";
+  step: string;
+  message: string;
+  application_id: number | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface PrepRun {
+  id: number;
+  status: "running" | "stopping" | "stopped" | "completed" | "failed";
+  criteria: PrepCriteria;
+  message: string;
+  counts: { pending: number; working: number; done: number; skipped: number; failed: number };
+  total: number;
+  current: PrepItem | null;
+  items: PrepItem[];
+  can_continue: boolean;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface ApplyPack {
+  resume: { kind: "original" | "tailored" | "cover_letter"; name: string; ready: boolean };
+  cover_letter: { kind: "original" | "tailored" | "cover_letter"; name: string; ready: boolean } | null;
+  answers: { question: string; answer: string }[];
+  ask_yourself: { question: string; note: string }[];
+  apply_url: string;
+  assistant_available: boolean;
+  assistant_message: string;
+  can_fill: boolean;
+  why_not: string[];
+}
+
+export interface FillReport {
+  url: string;
+  form_found: boolean;
+  filled: { label: string; what: string }[];
+  uploaded: { label: string; what: string }[];
+  needs_you: { label: string; reason: string }[];
+  optional_left: number;
+  message: string;
 }
