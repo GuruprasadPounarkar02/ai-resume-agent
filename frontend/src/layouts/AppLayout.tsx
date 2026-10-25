@@ -73,7 +73,7 @@ export function AppLayout() {
       <a className="skip-link" href="#main">
         Skip to content
       </a>
-      <aside className="sidebar">
+      <aside className="sidebar" aria-label="CareerPilot">
         <div className="sidebar__top">
           <div className="brand">
             <svg className="brand__mark" viewBox="0 0 32 32" aria-hidden="true">

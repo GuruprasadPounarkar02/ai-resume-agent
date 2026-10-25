@@ -241,3 +241,31 @@ def test_ai_unavailable_keeps_the_rules_match(make_client):
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "ollama_unavailable"
     assert client.get("/api/jobs/1/match").json()["requirements"]["method"] == "rules"
+
+
+def test_scores_computed_by_two_requests_at_once(make_client, monkeypatch):
+    import threading
+    import time
+
+    from app.services import match_service
+
+    client = make_client()
+    add_profile(client)
+    real = match_service.compute_match
+
+    def slow(*args, **kwargs):
+        time.sleep(0.05)  # make the requests overlap
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(match_service, "compute_match", slow)
+    statuses: list[int] = []
+    threads = [
+        threading.Thread(target=lambda: statuses.append(client.get("/api/jobs").status_code))
+        for _ in range(3)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(20)
+    assert statuses == [200, 200, 200]
+    assert all(j["match"] for j in client.get("/api/jobs").json()["items"])

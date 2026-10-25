@@ -1,4 +1,4 @@
-import type { ExperienceLevel, Job, RunStatus } from "../types/api";
+import type { DuplicateListing, ExperienceLevel, Job, RunStatus } from "../types/api";
 import type { StatusKind } from "../components/StatusMark";
 
 export const LEVEL_LABELS: Record<ExperienceLevel, string> = {
@@ -33,4 +33,16 @@ export function workModeText(job: Pick<Job, "work_mode" | "remote_scope">): stri
     if (job.remote_scope === "worldwide") return "Remote (worldwide)";
   }
   return WORK_MODE_LABELS[job.work_mode] ?? job.work_mode;
+}
+
+/** Splits a job's other listings into copies on other sites and the same advert posted for other towns. */
+export function otherListings(job: Pick<Job, "source" | "also_listed_on">): {
+  otherSites: string[];
+  otherLocations: DuplicateListing[];
+} {
+  const otherSites = [
+    ...new Set(job.also_listed_on.filter((d) => d.source !== job.source).map((d) => d.source_name)),
+  ];
+  const otherLocations = job.also_listed_on.filter((d) => d.source === job.source);
+  return { otherSites, otherLocations };
 }

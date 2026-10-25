@@ -3,14 +3,14 @@ from __future__ import annotations
 import json
 from datetime import date
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_app_settings
 from app.config import Settings
 from app.database import get_db
 from app.schemas.data import DataSummary, DeleteRequest, DeleteResult
-from app.services import data_service
+from app.services import data_service, prep_service
 
 router = APIRouter(prefix="/api/data", tags=["your data"])
 
@@ -38,6 +38,11 @@ def export_data(db: Session = Depends(get_db), settings: Settings = Depends(get_
 
 @router.post("/delete", response_model=DeleteResult, summary="Delete stored data (cannot be undone)")
 def delete_data(
-    payload: DeleteRequest, db: Session = Depends(get_db), settings: Settings = Depends(get_app_settings)
+    payload: DeleteRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
 ) -> DeleteResult:
-    return data_service.delete_data(db, settings, payload.scope, payload.confirm)
+    # Not while applications are being prepared: the run would keep writing to what's being deleted.
+    with prep_service.no_run_in_progress(db, request.app.state.prep_runner):
+        return data_service.delete_data(db, settings, payload.scope, payload.confirm)

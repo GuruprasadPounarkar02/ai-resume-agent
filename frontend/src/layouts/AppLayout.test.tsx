@@ -38,6 +38,8 @@ describe("App layout", () => {
     const user = userEvent.setup();
     mockFetch({ "GET /api/health": () => json(healthOk), "GET /api/health/ollama": () => json(ollamaReady), "GET /api/dashboard": () => json(dashboard()) });
     renderApp();
+    // The sidebar landmark is named, so it stays distinct from pages' own side panels.
+    expect(screen.getByRole("complementary", { name: "CareerPilot" })).toBeInTheDocument();
     const toggle = screen.getByRole("button", { name: "Menu" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(toggle).toHaveAttribute("aria-controls", "main-nav");

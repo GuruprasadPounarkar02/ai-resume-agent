@@ -9,7 +9,7 @@ import { toApiError, useApi } from "../hooks/useApi";
 import { api, type ApiError } from "../services/api";
 import type { JobCheck, JobDetail, UserState } from "../types/api";
 import { formatAge, formatDate, formatDay } from "../utils/format";
-import { LEVEL_LABELS, workModeText } from "../utils/jobLabels";
+import { LEVEL_LABELS, otherListings, workModeText } from "../utils/jobLabels";
 import { Loading } from "../components/Loading";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
@@ -69,6 +69,7 @@ export function JobDetailPage() {
   };
 
   const closed = job.status === "closed";
+  const { otherSites, otherLocations } = otherListings(job);
   const shortlisted = job.user_state === "shortlisted";
   const dismissed = job.user_state === "dismissed";
   const sourceShort = job.source_name.replace(/ boards$/, "");
@@ -226,15 +227,33 @@ export function JobDetailPage() {
                   </a>
                 </dd>
               </div>
-              {job.also_listed_on.length > 0 && (
+              {otherSites.length > 0 && (
                 <div>
                   <dt>Also listed on</dt>
                   <dd>
                     <ul className="plain-list">
-                      {job.also_listed_on.map((d) => (
+                      {job.also_listed_on
+                        .filter((d) => d.source !== job.source)
+                        .map((d) => (
+                          <li key={d.id}>
+                            <a href={d.source_url} target="_blank" rel="noopener noreferrer">
+                              {d.source_name}
+                            </a>
+                          </li>
+                        ))}
+                    </ul>
+                  </dd>
+                </div>
+              )}
+              {otherLocations.length > 0 && (
+                <div>
+                  <dt>Same advert, other locations</dt>
+                  <dd>
+                    <ul className="plain-list">
+                      {otherLocations.map((d) => (
                         <li key={d.id}>
                           <a href={d.source_url} target="_blank" rel="noopener noreferrer">
-                            {d.source_name}
+                            {d.location || d.source_name}
                           </a>
                         </li>
                       ))}

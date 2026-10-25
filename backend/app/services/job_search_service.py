@@ -21,17 +21,19 @@ from __future__ import annotations
 import logging
 import time
 import uuid
+from collections import defaultdict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 import httpx
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.errors import AppError
-from app.models import Job, JobSearchRun
+from app.models import Application, CoverLetter, Job, JobMatch, JobSearchRun, ResumeVersion
 from app.repositories import job_repository, settings_repository
 from app.repositories.job_repository import JobFilters
 from app.schemas.job import (
@@ -221,6 +223,54 @@ def upsert(db: Session, job: SourceJob, now: datetime) -> tuple[Job, bool]:
     return row, True
 
 
+def group_repeated_adverts(db: Session) -> int:
+    """Show one advert posted several times on the same site as one job.
+
+    Some employers and recruiters post the same advert separately for many towns, so a site
+    returns it as many jobs with different ids. Listings from one source with the same company,
+    the same title and the same description are grouped under the first one; the others are
+    listed with it as "also advertised in … other locations". A copy you've already acted on
+    (shortlisted, dismissed, tracked, or made a resume or letter for) is left as its own job.
+    Returns how many copies were grouped."""
+    groups: dict[tuple[str, str, str], list[Job]] = defaultdict(list)
+    for job in db.scalars(select(Job).where(Job.duplicate_of_id.is_(None)).order_by(Job.id)):
+        fingerprint = norm.advert_fingerprint(job.description)
+        if fingerprint:
+            company_and_title = job.dedup_key.rsplit("|", 1)[0]
+            groups[(job.source, company_and_title, fingerprint)].append(job)
+    repeated = [members for members in groups.values() if len(members) > 1]
+    if not repeated:
+        return 0
+    acted_on = (
+        set(db.scalars(select(Application.job_id).where(Application.job_id.is_not(None))))
+        | set(db.scalars(select(ResumeVersion.job_id).where(ResumeVersion.job_id.is_not(None))))
+        | set(db.scalars(select(CoverLetter.job_id).where(CoverLetter.job_id.is_not(None))))
+    )
+
+    def kept_apart(job: Job) -> bool:
+        return job.user_state != "new" or job.id in acted_on
+
+    grouped = 0
+    for members in repeated:
+        main = next((m for m in members if kept_apart(m)), members[0])
+        for copy in members:
+            if copy is main or kept_apart(copy):
+                continue
+            copy.duplicate_of_id = main.id
+            # Listings from other sites that pointed at this copy now point at the main job.
+            db.execute(
+                update(Job)
+                .where(Job.duplicate_of_id == copy.id)
+                .values(duplicate_of_id=main.id)
+                .execution_options(synchronize_session=False)
+            )
+            db.execute(delete(JobMatch).where(JobMatch.job_id == copy.id))
+            grouped += 1
+    if grouped:
+        logger.info("job_adverts_grouped copies=%d", grouped)
+    return grouped
+
+
 # ----------------------------------------------------------------------------- search
 
 
@@ -368,6 +418,7 @@ def run_search(
             db, plan, outcomes[plan.source.id], matcher, request.exclude_senior, now, run_id
         )
         results.append(result)
+    group_repeated_adverts(db)
     db.commit()
     finished = utcnow()
     logger.info(
@@ -577,6 +628,7 @@ def to_out(job: Job, sources: dict[str, JobSource], duplicates: list[Job], today
                 source=d.source,
                 source_name=sources[d.source].name if d.source in sources else d.source,
                 source_url=safe_http_url(d.source_url),
+                location=d.location,
             )
             for d in duplicates
         ],

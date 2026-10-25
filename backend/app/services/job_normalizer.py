@@ -400,6 +400,17 @@ def dedup_key(company: str, title: str, location: str) -> str:
     return f"{company_key}|{title_key}|{place}"[:400]
 
 
+ADVERT_MIN_CHARS = 60
+
+
+def advert_fingerprint(description: str) -> str:
+    """The start of a description, normalised, to recognise one advert posted several times.
+
+    Empty when there's too little text to tell two adverts apart safely."""
+    text = " ".join(re.sub(r"[^\w]+", " ", _fold(description or "")).split())
+    return text[:400] if len(text) >= ADVERT_MIN_CHARS else ""
+
+
 # ----------------------------------------------------------------------------- salary
 
 _CURRENCY_SYMBOL = {"GBP": "£", "EUR": "€", "USD": "$", "INR": "₹"}

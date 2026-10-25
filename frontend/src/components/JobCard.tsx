@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import type { Job, UserState } from "../types/api";
 import { formatAge, formatDay } from "../utils/format";
-import { LEVEL_LABELS, workModeText } from "../utils/jobLabels";
+import { LEVEL_LABELS, otherListings, workModeText } from "../utils/jobLabels";
 import { ScoreBadge } from "./ScoreBadge";
 import { StatusBadge } from "./StatusBadge";
 
@@ -9,6 +9,21 @@ interface Props {
   job: Job;
   busy?: boolean;
   onState: (job: Job, state: UserState) => void;
+}
+
+function AlsoListed({ job }: { job: Job }) {
+  const { otherSites, otherLocations } = otherListings(job);
+  const n = otherLocations.length;
+  return (
+    <>
+      {otherSites.length > 0 && <> · also on {otherSites.join(", ")}</>}
+      {n > 0 && (
+        <span title={otherLocations.map((d) => d.location).join("\n")}>
+          {" · "}same advert in {n} other location{n === 1 ? "" : "s"}
+        </span>
+      )}
+    </>
+  );
 }
 
 export function JobCard({ job, busy, onState }: Props) {
@@ -84,7 +99,7 @@ export function JobCard({ job, busy, onState }: Props) {
         <a href={job.source_url || job.apply_url} target="_blank" rel="noopener noreferrer">
           {job.attribution}
         </a>
-        {job.also_listed_on.length > 0 && <> · also on {job.also_listed_on.map((d) => d.source_name).join(", ")}</>}
+        <AlsoListed job={job} />
       </p>
       {closed && job.status_note && <p className="job-card__closed">{job.status_note}</p>}
 

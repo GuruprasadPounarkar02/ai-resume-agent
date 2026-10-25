@@ -34,7 +34,8 @@ summary. With a 7B model, expect about three minutes per job for a tailored resu
 the backend and Ollama need to stay running.
 
 Before starting, CareerPilot checks that you have a saved profile, an uploaded resume (for "original resume") and,
-when using the local AI, that Ollama and your model are ready. Only one run works at a time.
+when using the local AI, that Ollama and your model are ready. Only one run works at a time, and **Settings → Your
+data** can't delete anything while a run is working (stop it first).
 
 ### Stop and continue
 
@@ -44,7 +45,8 @@ when using the local AI, that Ollama and your model are ready. Only one run work
   files are removed, so nothing half-made is left.
 - **Continue** prepares the jobs the run didn't reach, starting with the one that was undone.
 - If the local AI stops responding, the run pauses with a message and can be continued once Ollama is back.
-- If CareerPilot is restarted mid-run, the run is marked stopped and can be continued.
+- If CareerPilot is restarted mid-run, the run is marked stopped and the job it was working on is undone, as with
+  Stop; Continue prepares it again.
 - Jobs you add to the tracker yourself while a run is going are skipped.
 
 ## The queue
@@ -91,6 +93,9 @@ Fields are matched by their labels with plain rules; no AI reads the employer's 
 assistant. It works best on Greenhouse and Lever application pages (including Greenhouse forms embedded in a
 company's site). On other sites it fills what it recognises; many employer systems (Workday, Taleo and others) need
 an account first.
+
+The assistant fills one form at a time. If you choose **Open and fill** on another application while it's still
+working, CareerPilot asks you to wait rather than queueing it.
 
 After you submit on the site, press **I submitted it**, tick the confirmation and check the date. Only then is the
 application marked Applied.

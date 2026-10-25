@@ -31,6 +31,7 @@ from app.config import Settings, get_settings
 from app.database import build_engine, build_session_factory, run_migrations
 from app.errors import register_error_handlers
 from app.middleware import install_security
+from app.services.apply_service import clear_temp
 from app.services.browser_assistant import BrowserAssistant
 from app.services.job_search_service import make_client_factory
 from app.services.job_sources import build_sources
@@ -58,8 +59,9 @@ def create_app(
     async def lifespan(app: FastAPI):
         if settings.auto_migrate:
             run_migrations(settings)
+        clear_temp(settings)
         with app.state.session_factory() as db:
-            if recover(db):
+            if recover(db, settings):
                 logger.info("prep_runs_recovered")
         logger.info(
             "startup env=%s ollama=%s model=%s",

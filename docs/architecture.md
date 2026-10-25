@@ -138,6 +138,9 @@ Search now ──► plan        per source, from your preferences: roles × cou
            ──► store       upsert by (source, source_job_id); a new job whose dedup key matches another
                            source's job becomes its duplicate; full descriptions are never replaced by
                            search-result extracts
+           ──► group       listings from one source with the same company, title and description (one
+                           advert posted for several towns) are grouped under the first; copies you've
+                           acted on stay separate
            ──► close       jobs missing from a complete company-board listing are marked closed
            ──► summary     one job_search_runs row per source
 ```

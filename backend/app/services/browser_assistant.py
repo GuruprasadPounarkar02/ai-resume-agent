@@ -13,13 +13,16 @@ Playwright is optional (``pip install -r requirements-apply.txt`` then
 ``python -m playwright install chromium``). Without it, everything else still works.
 
 Playwright's synchronous API must stay on the thread that started it, so all browser work runs
-on one dedicated worker thread.
+on one dedicated worker thread. One form is filled at a time: a second request while the browser
+is busy is refused rather than queued, so files are never cleaned up underneath a waiting fill.
 """
 
 from __future__ import annotations
 
 import contextlib
 import logging
+import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from pathlib import Path
@@ -117,6 +120,10 @@ class BrowserAssistant:
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="browser-assistant")
         self._playwright: Any = None
         self._context: Any = None
+        # Held from the moment a fill is accepted until the browser has finished with it.
+        self._busy = threading.Lock()
+        # How long a request waits for the page; the browser may carry on after that.
+        self.fill_timeout: float = 120
 
     # -- availability
 
@@ -129,13 +136,35 @@ class BrowserAssistant:
 
     # -- public
 
-    def fill(self, url: str, pack: ApplyPack, timeout: float = 120) -> FillReport:
+    def fill(self, url: str, pack: ApplyPack, on_done: Callable[[], None] | None = None) -> FillReport:
+        """Fill one form. ``on_done`` (e.g. removing the temporary file copies) runs exactly once,
+        after the browser has finished with the form, even if this request has already timed out."""
+
+        def done() -> None:
+            if on_done is not None:
+                with contextlib.suppress(Exception):
+                    on_done()
+
         ok, message = self.available()
         if not ok:
+            done()
             raise AppError(message, code="browser_assistant_unavailable", status_code=503)
-        future = self._executor.submit(self._fill, url, pack)
+        if not self._busy.acquire(blocking=False):
+            done()
+            raise AppError(
+                "The assistant is still filling another form.",
+                hint="Wait for it to finish, then try again.",
+                code="assistant_busy",
+                status_code=409,
+            )
         try:
-            return future.result(timeout=timeout)
+            future = self._executor.submit(self._work, url, pack, done)
+        except Exception:
+            self._busy.release()
+            done()
+            raise
+        try:
+            return future.result(timeout=self.fill_timeout)
         except FutureTimeout as exc:
             raise AppError(
                 "The page took too long to load.",
@@ -144,12 +173,26 @@ class BrowserAssistant:
                 status_code=504,
             ) from exc
 
+    def wait_idle(self, timeout: float = 30) -> bool:
+        """Wait until no form is being filled. True if the browser is free."""
+        if self._busy.acquire(timeout=timeout):
+            self._busy.release()
+            return True
+        return False
+
     def shutdown(self) -> None:
         with contextlib.suppress(Exception):  # closing is best effort
             self._executor.submit(self._close).result(timeout=10)
         self._executor.shutdown(wait=False)
 
     # -- on the worker thread
+
+    def _work(self, url: str, pack: ApplyPack, done: Callable[[], None]) -> FillReport:
+        try:
+            return self._fill(url, pack)
+        finally:
+            done()
+            self._busy.release()
 
     def _close(self) -> None:
         if self._context is not None:

@@ -117,7 +117,8 @@ your details on another website, and only that one page. Nothing is sent until y
 - It never answers right-to-work, visa, salary, notice, relocation, clearance or equal-opportunities questions, and
   never ticks consent boxes.
 - No AI reads the employer's page; fields are matched with plain rules, so text on the page can't instruct anything.
-- Your files are copied to `backend/data/apply-tmp` for the upload and deleted straight afterwards.
+- Your files are copied to a new folder inside `backend/data/apply-tmp` for each fill and deleted as soon as the
+  browser has finished with them; anything left there (for example after a crash) is removed when CareerPilot starts.
 - History and logs record that a form was opened and how many fields were filled, never the values.
 
 ## Your data: export and deletion
@@ -130,7 +131,8 @@ your details on another website, and only that one page. Nothing is sent until y
   excludes that name). Uploaded files, generated DOCX files and API keys are not included.
 - **Delete** one of: generated DOCX files (recreated when downloaded again), job listings you haven't acted on, all
   applications, all tailored resumes and cover letters, or everything (resumes and files, profile, jobs, documents,
-  applications and saved settings). Each needs you to type DELETE (the API needs `"confirm": "DELETE"`).
+  applications and saved settings). Each needs you to type DELETE (the API needs `"confirm": "DELETE"`), and isn't
+  possible while applications are being prepared in the background.
 
 After deleting, the SQLite file is compacted (`VACUUM`) so deleted text doesn't remain in unused parts of the file. The
 record of requests made to job sites is kept, so their daily limits are still respected; it holds no personal data.

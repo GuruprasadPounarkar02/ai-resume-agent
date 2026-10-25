@@ -59,7 +59,8 @@ the repetitive parts while keeping you in control: it never invents experience, 
   - titles that don't match your target roles are dropped, and senior/lead/manager roles can be left out;
   - each job gets a level (internship, graduate, junior, …) with the reason shown, a country and a work mode only
     when the listing states them, and any sentences about visas or sponsorship **quoted** rather than guessed;
-  - the same job found on two sites is shown once, with “also on …”;
+  - the same job found on two sites is shown once, with “also on …”, and one advert posted separately for many
+    towns on the same site (common with recruiters) is shown once, with “same advert in N other locations”;
   - each job shows when it was posted, first found and last seen, and Greenhouse, Lever and Reed jobs can be
     checked to see whether they are still open. Jobs that disappear from a company's careers page are marked closed.
 

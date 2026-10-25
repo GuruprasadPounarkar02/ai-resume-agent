@@ -88,6 +88,8 @@ class DuplicateListing(BaseModel):
     source: str
     source_name: str
     source_url: str
+    # Where this copy is advertised; differs from the main job when one advert is posted for several towns.
+    location: str = ""
 
 
 class JobOut(BaseModel):

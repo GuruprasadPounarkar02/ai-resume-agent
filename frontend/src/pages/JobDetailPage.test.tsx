@@ -22,7 +22,16 @@ describe("JobDetailPage", () => {
         json(
           jobDetail({
             visa_mentions: ["We can sponsor visas for this role."],
-            also_listed_on: [{ id: 5, source: "reed", source_name: "Reed", source_url: "https://www.reed.co.uk/jobs/5" }],
+            also_listed_on: [
+              { id: 5, source: "reed", source_name: "Reed", source_url: "https://www.reed.co.uk/jobs/5", location: "London" },
+              {
+                id: 6,
+                source: "greenhouse",
+                source_name: "Greenhouse boards",
+                source_url: "https://job-boards.greenhouse.io/brightwave/jobs/12",
+                location: "Ilford, United Kingdom",
+              },
+            ],
           }),
         ),
     });
@@ -34,6 +43,12 @@ describe("JobDetailPage", () => {
     expect(screen.getByText("Graduate")).toBeInTheDocument();
     expect(screen.getByText("(title says “graduate”)")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Reed" })).toHaveAttribute("href", "https://www.reed.co.uk/jobs/5");
+    // The same advert posted for another town on the same site is listed by its location.
+    expect(screen.getByText("Same advert, other locations")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ilford, United Kingdom" })).toHaveAttribute(
+      "href",
+      "https://job-boards.greenhouse.io/brightwave/jobs/12",
+    );
     expect(screen.getByText("Not checked yet")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Apply on Greenhouse/ })).toHaveAttribute(
       "href",

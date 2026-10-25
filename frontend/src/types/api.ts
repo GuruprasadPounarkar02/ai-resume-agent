@@ -253,6 +253,8 @@ export interface DuplicateListing {
   source: string;
   source_name: string;
   source_url: string;
+  /** Where this copy is advertised (one advert can be posted for several towns). */
+  location: string;
 }
 
 export interface Job {

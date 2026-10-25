@@ -9,3 +9,6 @@ httpx>=0.27,<1.0
 python-multipart>=0.0.9
 PyMuPDF>=1.24,<2.0
 python-docx>=1.1,<2.0
+# Not used directly (httpx needs it); the lower bound keeps a CA bundle without the
+# revoked emSign intermediates (PYSEC-2026-4320).
+certifi>=2026.10.19

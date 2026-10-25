@@ -21,9 +21,11 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
@@ -48,6 +50,10 @@ from app.utils.timeutil import as_utc
 logger = logging.getLogger("careerpilot.prep")
 
 ACTIVE = ("running", "stopping")
+
+# Starting, continuing and stopping runs, and deleting data, happen one at a time, so two requests
+# can't both start a run or leave one marked active with nobody working on it.
+_CONTROL = threading.Lock()
 # The local AI isn't there at all: stop the run rather than fail every remaining job.
 _AI_GONE = (OllamaUnavailableError, ModelNotConfiguredError, ModelNotFoundError)
 
@@ -221,79 +227,155 @@ def _check_can_run(db: Session, llm: LLMService, criteria: PrepCriteria) -> None
             )
 
 
-def start(db: Session, llm: LLMService, runner: PrepRunner, criteria: PrepCriteria) -> PrepRun:
-    if _active(db) is not None or runner.busy:
-        raise _busy_error()
-    _check_can_run(db, llm, criteria)
-    chosen, skipped, total = select_jobs(db, criteria)
-    if not chosen:
-        raise AppError(
-            "No jobs match these settings."
-            if total == 0
-            else f"All {total} matching jobs are already in your tracker.",
-            hint="Lower the minimum score, choose more levels, or search for new jobs first.",
-            code="no_matching_jobs",
-            status_code=422,
-        )
-    now = datetime.now(UTC)
-    run = PrepRun(status="running", criteria=criteria.model_dump(mode="json"), started_at=now)
-    for n, (job, score) in enumerate(chosen):
-        run.items.append(
-            PrepItem(
-                position=n,
-                job_id=job.id,
-                job_title=job.title[:300],
-                company=job.company[:200],
-                match_score=score,
-                status="pending",
-            )
-        )
-    db.add(run)
+def _undo_working(db: Session, settings: Settings, run: PrepRun) -> None:
+    """Put jobs that were part-way through back to pending, removing what was made for them:
+    the tracker entry the run added and the tailored resume and letter linked to it (files too)."""
+    for item in run.items:
+        if item.status != "working":
+            continue
+        if item.job_id is not None:
+            made = db.scalars(
+                select(Application).where(
+                    Application.prep_run_id == run.id, Application.job_id == item.job_id
+                )
+            ).first()
+            if made is not None:
+                letter = db.get(CoverLetter, made.cover_letter_id) if made.cover_letter_id else None
+                version = db.get(ResumeVersion, made.resume_version_id) if made.resume_version_id else None
+                application_service.delete(db, made)
+                if letter is not None:
+                    cover_letter_service.delete(db, settings, letter)
+                if version is not None:
+                    resume_version_service.delete(db, settings, version)
+        item.status, item.step, item.started_at, item.application_id = "pending", "", None, None
     db.commit()
-    logger.info(
-        "prep_run_started id=%s jobs=%d mode=%s ai=%s",
-        run.id,
-        len(chosen),
-        criteria.resume_mode,
-        criteria.use_ai,
-    )
-    runner.start(run.id)
-    return run
+
+
+def _heal(db: Session, runner: PrepRunner, message: str) -> None:
+    """A run the database calls active while no worker is alive (it ended without saying so) is
+    marked stopped, with its unfinished job undone, so it can be continued. Call with _CONTROL held."""
+    if runner.busy:
+        return
+    for run in db.scalars(select(PrepRun).where(PrepRun.status.in_(ACTIVE))):
+        _undo_working(db, runner.settings, run)
+        run.status = "stopped"
+        run.message = message
+        run.finished_at = datetime.now(UTC)
+        logger.info("prep_run_marked_stopped id=%s", run.id)
+    db.commit()
+
+
+_STOPPED = "Stopped. Continue to prepare the rest."
+
+
+def _launch(db: Session, runner: PrepRunner, run: PrepRun) -> None:
+    try:
+        runner.start(run.id)
+    except Exception:
+        run.status, run.message, run.finished_at = "failed", "The run couldn't start.", datetime.now(UTC)
+        db.commit()
+        raise
+
+
+def start(db: Session, llm: LLMService, runner: PrepRunner, criteria: PrepCriteria) -> PrepRun:
+    with _CONTROL:
+        _heal(db, runner, _STOPPED)
+        if _active(db) is not None or runner.busy:
+            raise _busy_error()
+        _check_can_run(db, llm, criteria)
+        chosen, skipped, total = select_jobs(db, criteria)
+        if not chosen:
+            raise AppError(
+                "No jobs match these settings."
+                if total == 0
+                else f"All {total} matching jobs are already in your tracker.",
+                hint="Lower the minimum score, choose more levels, or search for new jobs first.",
+                code="no_matching_jobs",
+                status_code=422,
+            )
+        now = datetime.now(UTC)
+        run = PrepRun(status="running", criteria=criteria.model_dump(mode="json"), started_at=now)
+        for n, (job, score) in enumerate(chosen):
+            run.items.append(
+                PrepItem(
+                    position=n,
+                    job_id=job.id,
+                    job_title=job.title[:300],
+                    company=job.company[:200],
+                    match_score=score,
+                    status="pending",
+                )
+            )
+        db.add(run)
+        db.commit()
+        logger.info(
+            "prep_run_started id=%s jobs=%d mode=%s ai=%s",
+            run.id,
+            len(chosen),
+            criteria.resume_mode,
+            criteria.use_ai,
+        )
+        _launch(db, runner, run)
+        return run
 
 
 def stop(db: Session, runner: PrepRunner, run: PrepRun) -> PrepRun:
-    if run.status not in ACTIVE:
-        raise AppError("That run isn't running.", code="prep_run_not_active", status_code=409)
-    run.status = "stopping"
-    run.message = "Stopping before the next step…"
-    db.commit()
-    runner.request_stop()
-    return run
+    with _CONTROL:
+        db.refresh(run)
+        if run.status in ACTIVE and not runner.busy:
+            # Nobody is working on it: it can be marked stopped straight away.
+            _heal(db, runner, _STOPPED)
+            db.refresh(run)
+            return run
+        # Only a run that is still running becomes "stopping"; one that finished meanwhile stays finished.
+        changed = db.execute(
+            update(PrepRun)
+            .where(PrepRun.id == run.id, PrepRun.status == "running")
+            .values(status="stopping", message="Stopping before the next step…")
+        ).rowcount
+        db.commit()
+        db.refresh(run)
+        if not changed and run.status not in ACTIVE:
+            raise AppError("That run isn't running.", code="prep_run_not_active", status_code=409)
+        runner.request_stop()
+        return run
 
 
 def resume(db: Session, llm: LLMService, runner: PrepRunner, run: PrepRun) -> PrepRun:
-    if _active(db) is not None or runner.busy:
-        raise _busy_error()
-    if run.status not in ("stopped", "failed") or not any(i.status == "pending" for i in run.items):
-        raise AppError(
-            "There's nothing left to prepare in that run.", code="prep_run_finished", status_code=409
-        )
-    _check_can_run(db, llm, PrepCriteria.model_validate(run.criteria))
-    run.status = "running"
-    run.message = ""
-    run.finished_at = None
-    db.commit()
-    runner.start(run.id)
-    return run
+    with _CONTROL:
+        _heal(db, runner, _STOPPED)
+        db.refresh(run)
+        if _active(db) is not None or runner.busy:
+            raise _busy_error()
+        if run.status not in ("stopped", "failed") or not any(i.status == "pending" for i in run.items):
+            raise AppError(
+                "There's nothing left to prepare in that run.", code="prep_run_finished", status_code=409
+            )
+        _check_can_run(db, llm, PrepCriteria.model_validate(run.criteria))
+        run.status = "running"
+        run.message = ""
+        run.finished_at = None
+        db.commit()
+        _launch(db, runner, run)
+        return run
 
 
-def recover(db: Session) -> int:
-    """After a restart: runs that were working are marked stopped, so they can be continued."""
+@contextmanager
+def no_run_in_progress(db: Session, runner: PrepRunner) -> Iterator[None]:
+    """Hold off new runs while the caller works (deleting data), refusing if one is in progress."""
+    with _CONTROL:
+        if runner.busy:
+            raise _busy_error()
+        _heal(db, runner, _STOPPED)
+        yield
+
+
+def recover(db: Session, settings: Settings) -> int:
+    """After a restart: runs that were working are marked stopped, with the job that was part-way
+    through undone, so they can be continued."""
     count = 0
     for run in db.scalars(select(PrepRun).where(PrepRun.status.in_(ACTIVE))):
-        for item in run.items:
-            if item.status == "working":
-                item.status, item.step = "pending", ""
+        _undo_working(db, settings, run)
         run.status = "stopped"
         run.message = "Stopped because CareerPilot was restarted. Continue to prepare the rest."
         run.finished_at = datetime.now(UTC)
@@ -315,6 +397,10 @@ class PrepRunner:
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._lock = threading.Lock()
+
+    @property
+    def settings(self) -> Settings:
+        return self._settings
 
     @property
     def busy(self) -> bool:

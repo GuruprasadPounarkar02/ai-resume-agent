@@ -12,7 +12,17 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
-from app.models import Application, CandidateProfile, CoverLetter, Job, PrepRun, Resume, ResumeVersion
+from app.models import (
+    Application,
+    CandidateProfile,
+    CoverLetter,
+    Job,
+    PrepItem,
+    PrepRun,
+    Resume,
+    ResumeVersion,
+)
+from app.services import prep_service
 from app.services.llm_service import LLMService
 from tests.tailoring_fixtures import JOB_DESCRIPTION, RESUME_TEXT, profile
 
@@ -407,3 +417,143 @@ def test_switching_resume_choice_changes_readiness(make_app):
     assert switched["readiness"]["state"] == "needs_review"
     assert "Sending a tailored resume" in switched["events"][0]["message"]
     assert client.patch(f"/api/applications/{app['id']}", json={"resume_choice": "other"}).status_code == 422
+
+
+# ----------------------------------------------------------------------------- robustness
+
+
+def orphan_run(client, status: str = "running", *, working_job: int | None = None) -> int:
+    """A run the database says is active but that no background worker is handling."""
+    db = client.app.state.session_factory()
+    run = PrepRun(status=status, criteria={"min_score": 50, "resume_mode": "original"}, message="")
+    run.items.append(
+        PrepItem(
+            position=0,
+            job_id=1,
+            job_title="Graduate Python Developer",
+            company="x",
+            match_score=80,
+            status="working" if working_job else "pending",
+        )
+    )
+    run.items.append(
+        PrepItem(
+            position=1,
+            job_id=2,
+            job_title="Junior Backend Engineer",
+            company="y",
+            match_score=80,
+            status="pending",
+        )
+    )
+    db.add(run)
+    db.commit()
+    run_id = run.id
+    db.close()
+    return run_id
+
+
+def test_a_run_nobody_is_working_on_doesnt_block_new_runs(make_app):
+    client = make_app()
+    stale = orphan_run(client)
+    started = client.post(
+        "/api/prep-runs", json={"min_score": 50, "limit": 1, "resume_mode": "original", "cover_letter": False}
+    )
+    assert started.status_code == 201, started.text
+    wait_done(client)
+    old = client.get(f"/api/prep-runs/{stale}").json()
+    assert old["status"] == "stopped" and old["can_continue"] is True
+
+
+def test_stopping_a_run_nobody_is_working_on_stops_it(make_app):
+    client = make_app()
+    stale = orphan_run(client, "stopping")
+    stopped = client.post(f"/api/prep-runs/{stale}/stop")
+    assert stopped.status_code == 200, stopped.text
+    assert stopped.json()["status"] == "stopped"
+
+
+def test_stop_arriving_after_the_run_finished_doesnt_undo_the_finish(make_app):
+    client = make_app()
+    run_id = orphan_run(client)
+    runner = client.app.state.prep_runner
+    db = client.app.state.session_factory()
+    run = db.get(PrepRun, run_id)  # loaded while still running…
+    other = client.app.state.session_factory()
+    other.get(PrepRun, run_id).status = "completed"  # …and the worker finishes meanwhile
+    other.commit()
+    other.close()
+    try:
+        prep_service.stop(db, runner, run)
+    except Exception as exc:  # noqa: BLE001 - a 409 "not running" is the right answer
+        assert getattr(exc, "code", "") == "prep_run_not_active"
+    db.close()
+    assert client.get(f"/api/prep-runs/{run_id}").json()["status"] == "completed"
+
+
+def test_two_starts_at_once_leave_one_run(make_app, monkeypatch):
+    client = make_app()
+    real = prep_service._check_can_run
+
+    def slow_check(*args, **kwargs):
+        time.sleep(0.3)  # widen the gap between "is anything running?" and starting
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(prep_service, "_check_can_run", slow_check)
+    body = {"min_score": 50, "limit": 1, "resume_mode": "original", "cover_letter": False}
+    results: list[int] = []
+    threads = [
+        threading.Thread(target=lambda: results.append(client.post("/api/prep-runs", json=body).status_code))
+        for _ in range(2)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert sorted(results) == [201, 409]
+    wait_done(client)
+    runs = client.get("/api/prep-runs").json()
+    assert [r["status"] for r in runs] == ["completed"]
+
+
+def test_restart_mid_job_undoes_the_half_prepared_job(make_app):
+    client = make_app()
+    run_id = orphan_run(client, working_job=1)
+    db = client.app.state.session_factory()
+    db.add(
+        Application(
+            job_id=1,
+            job_title="Graduate Python Developer",
+            company="x",
+            status="shortlisted",
+            dedup_key="harbour|graduate python developer|",
+            prep_run_id=run_id,
+            resume_choice="original",
+        )
+    )
+    db.commit()
+    db.close()
+    settings = client.app.state.settings
+    with TestClient(create_app(settings, llm_service=client.app.state.llm_service)) as again:
+        assert counts(again)["applications"] == 0
+        run = again.get(f"/api/prep-runs/{run_id}").json()
+        assert run["counts"]["pending"] == 2
+        assert again.post(f"/api/prep-runs/{run_id}/continue").status_code == 200
+        done = wait_done(again)
+        assert done["counts"]["done"] == 2 and done["counts"]["skipped"] == 0
+
+
+def test_data_cant_be_deleted_while_applications_are_being_prepared(make_app):
+    ollama = FakeOllama()
+    client = make_app(ollama=ollama)
+    ollama.hold.clear()
+    client.post("/api/prep-runs", json={"min_score": 50, "limit": 2})
+    assert ollama.entered.wait(10)
+    refused = client.post("/api/data/delete", json={"scope": "everything", "confirm": "DELETE"})
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "prep_run_active"
+    ollama.hold.set()
+    wait_done(client)
+    assert (
+        client.post("/api/data/delete", json={"scope": "everything", "confirm": "DELETE"}).status_code == 200
+    )

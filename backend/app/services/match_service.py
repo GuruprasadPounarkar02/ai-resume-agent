@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import threading
 import time
 from dataclasses import dataclass
 
@@ -30,6 +31,11 @@ from app.services.preferences import load_job_preferences, load_match_weights
 from app.utils.timeutil import as_utc
 
 logger = logging.getLogger("careerpilot.matching")
+
+# Scores are stored one row per job. Requests and the background preparation run can all compute
+# missing scores; doing that one at a time stops two of them inserting the same row at once.
+# CareerPilot runs as a single process, so a process-wide lock is enough.
+_SCORING = threading.RLock()
 
 
 def _sha(*parts: object) -> str:
@@ -136,6 +142,11 @@ def _store(db: Session, job: Job, key: str, result: MatchOut, existing: JobMatch
 
 def match_for(db: Session, ctx: MatchContext, job: Job) -> MatchOut:
     """The current match for one job, computed if missing or out of date."""
+    with _SCORING:
+        return _match_for(db, ctx, job)
+
+
+def _match_for(db: Session, ctx: MatchContext, job: Job) -> MatchOut:
     reqs = requirements_for(job)
     key = _job_key(ctx, job)
     existing = db.scalars(select(JobMatch).where(JobMatch.job_id == job.id)).first()
@@ -158,6 +169,11 @@ def match_for(db: Session, ctx: MatchContext, job: Job) -> MatchOut:
 def ensure_scores(db: Session) -> int:
     """Compute missing or out-of-date scores for every listed (non-duplicate) job.
     Returns how many were (re)computed. Does nothing without a profile."""
+    with _SCORING:
+        return _ensure_scores(db)
+
+
+def _ensure_scores(db: Session) -> int:
     ctx = context(db)
     if ctx is None:
         return 0

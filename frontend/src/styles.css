@@ -1132,7 +1132,8 @@ a.button {
   background: color-mix(in srgb, var(--caution) 8%, var(--surface));
 }
 .skill--unverified .skill__state {
-  color: var(--caution);
+  /* Darkened towards the text colour for 4.5:1 contrast on the tinted background (lightened in dark mode). */
+  color: color-mix(in srgb, var(--caution) 78%, var(--ink));
   font-weight: 600;
 }
 .skill__action {

@@ -8,9 +8,11 @@ Nothing is ever submitted: you check the form and press Submit yourself.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import shutil
+import tempfile
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -188,34 +190,58 @@ def pack_summary(db: Session, assistant: BrowserAssistant, app: Application) -> 
     )
 
 
+def temp_root(settings: Settings) -> Path:
+    return settings.data_dir / "apply-tmp"
+
+
+def clear_temp(settings: Settings) -> None:
+    """Remove copies left behind if CareerPilot stopped in the middle of a fill."""
+    shutil.rmtree(temp_root(settings), ignore_errors=True)
+
+
+def _remove_temp(settings: Settings, folder: Path) -> None:
+    shutil.rmtree(folder, ignore_errors=True)
+    with contextlib.suppress(OSError):  # only removed when no other fill is using it
+        temp_root(settings).rmdir()
+
+
 def _prepare_files(
     db: Session, settings: Settings, app: Application, version, letter, original, pack: ApplyPack
 ) -> Path:
-    """Copy the files to send into a temporary folder, under friendly names."""
-    folder = settings.data_dir / "apply-tmp"
-    shutil.rmtree(folder, ignore_errors=True)
-    folder.mkdir(parents=True, exist_ok=True)
-    if app.resume_choice == "original":
-        source = resume_service.file_path(settings, original)
-        if not source.exists():
-            raise AppError(
-                "Your uploaded resume file is missing from the data folder.",
-                hint="Upload it again on the Resume profile page.",
-                code="resume_file_missing",
-                status_code=409,
-            )
-        name = safe_display_filename(original.original_filename, fallback=f"resume.{original.file_type}")
-    else:
-        source, name = resume_version_service.docx_for_download(db, settings, version)
-    pack.resume_path = folder / name
-    pack.resume_filename = name
-    shutil.copyfile(source, pack.resume_path)
-    if letter is not None:
-        source, name = cover_letter_service.docx_for_download(db, settings, letter)
-        pack.letter_path = folder / name
-        pack.letter_filename = name
-        shutil.copyfile(source, pack.letter_path)
-        pack.letter_text = _letter_text(letter)
+    """Copy the files to send into a new temporary folder of their own, under friendly names.
+
+    Each fill gets its own folder, and the resume and letter their own sub-folders, so no two
+    files can ever replace each other."""
+    root = temp_root(settings)
+    root.mkdir(parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(dir=root))
+    try:
+        if app.resume_choice == "original":
+            source = resume_service.file_path(settings, original)
+            if not source.exists():
+                raise AppError(
+                    "Your uploaded resume file is missing from the data folder.",
+                    hint="Upload it again on the Resume profile page.",
+                    code="resume_file_missing",
+                    status_code=409,
+                )
+            name = safe_display_filename(original.original_filename, fallback=f"resume.{original.file_type}")
+        else:
+            source, name = resume_version_service.docx_for_download(db, settings, version)
+        (folder / "resume").mkdir()
+        pack.resume_path = folder / "resume" / name
+        pack.resume_filename = name
+        shutil.copyfile(source, pack.resume_path)
+        if letter is not None:
+            source, name = cover_letter_service.docx_for_download(db, settings, letter)
+            (folder / "letter").mkdir()
+            pack.letter_path = folder / "letter" / name
+            pack.letter_filename = name
+            shutil.copyfile(source, pack.letter_path)
+            pack.letter_text = _letter_text(letter)
+    except BaseException:
+        _remove_temp(settings, folder)
+        raise
     return folder
 
 
@@ -231,10 +257,9 @@ def fill(db: Session, settings: Settings, assistant: BrowserAssistant, app: Appl
     _, version, letter, original = _readiness(db, app)
     pack = profile_facts(_profile(db))
     folder = _prepare_files(db, settings, app, version, letter, original, pack)
-    try:
-        report = assistant.fill(summary.apply_url, pack)
-    finally:
-        shutil.rmtree(folder, ignore_errors=True)
+    # The copies are removed once the browser has finished with them, not when this request
+    # ends: after a timeout the page may still be loading and need them.
+    report = assistant.fill(summary.apply_url, pack, on_done=lambda: _remove_temp(settings, folder))
     filled = len(report.filled) + len(report.uploaded)
     application_service.add_event(
         app,
