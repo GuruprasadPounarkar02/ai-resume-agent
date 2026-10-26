@@ -6,19 +6,21 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator
 
 AgentRunStatus = Literal["running", "stopping", "stopped", "completed", "failed"]
-StepKind = Literal["thought", "tool", "answer", "error"]
+StepKind = Literal["thought", "tool", "check", "answer", "error"]
 StepStatus = Literal["ok", "error", "refused", "repeat"]
 LinkKind = Literal["job", "resume", "letter", "application"]
 
 
 class AgentRequest(BaseModel):
-    goal: str = Field(min_length=3, max_length=1000)
+    goal: str = Field(min_length=1, max_length=1000)
+    # Reply to an earlier request ("yes, do that"): the agent sees what it asked and did then.
+    previous_run_id: int | None = None
 
     @field_validator("goal")
     @classmethod
     def _strip(cls, value: str) -> str:
         value = value.strip()
-        if len(value) < 3:
+        if not value:
             raise ValueError("Say what you'd like the agent to do.")
         return value
 
@@ -51,6 +53,7 @@ class AgentRunOut(BaseModel):
     model: str
     tool_calls: int
     max_tool_calls: int
+    previous_run_id: int | None
     steps: list[AgentStepOut]
     # Everything the run made, for you to review: drafts and tracker entries (newest last).
     made: list[AgentLink]
@@ -61,6 +64,7 @@ class AgentRunOut(BaseModel):
 class AgentRunSummary(BaseModel):
     id: int
     goal: str
+    previous_run_id: int | None
     status: AgentRunStatus
     message: str
     tool_calls: int

@@ -80,7 +80,7 @@ Current tables:
 | `applications` | One row per job you're pursuing: the job (unique, may be empty for jobs found elsewhere), copied title / company / location / link, a key that stops manual duplicates, status (checked against the ten stages), applied / deadline / follow-up dates, interview time, notes, linked tailored resume and cover letter |
 | `application_events` | The history of each application: created, status moves (from → to), and date / note / link changes |
 | `prep_runs`, `prep_items` | Background preparation runs: the settings used and each job's progress (Phase 9) |
-| `agent_runs`, `agent_steps` | AI agent requests: the goal, status and answer, and every step (notes, tool calls with arguments, results and links) (Phase 10) |
+| `agent_runs`, `agent_steps` | AI agent requests: the goal, status, answer and the request it replies to, and every step (notes, tool calls with arguments, results and links, CareerPilot checks) (Phase 10) |
 | `cover_letters` | One row per cover letter: target job, optional tailored resume it was based on, version number, greeting / body / closing / signature, the generated body (to show whether you edited it), sentences taken out and why, the evidence it is checked against (resume text, listing text, skills, allowed names, education level), status (draft / approved), generated DOCX reference |
 
 `jobs.requirements` holds what the listing asks for (read with rules, optionally with the local model), with a

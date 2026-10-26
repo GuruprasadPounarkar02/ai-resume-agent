@@ -53,6 +53,13 @@ function linkTo(link: AgentLink): string {
   }
 }
 
+/** Text with **bold** marks shown as bold (small models often answer in Markdown). */
+function withBold(text: string) {
+  return text.split(/(\*\*[^*\n]+\*\*)/g).map((part, i) =>
+    part.startsWith("**") && part.endsWith("**") && part.length > 4 ? <strong key={i}>{part.slice(2, -2)}</strong> : part,
+  );
+}
+
 /** The tool's arguments as short "name: value" pairs, e.g. "job_id: 12 · min_score: 70". */
 function argumentText(args: Record<string, unknown>): string {
   return Object.entries(args)
@@ -180,6 +187,14 @@ function StepItem({ step }: { step: AgentStep }) {
     );
   }
   if (step.kind === "answer") return null;
+  if (step.kind === "check") {
+    return (
+      <li className="agent-step agent-step--check">
+        <span className="agent-step__who">CareerPilot check</span>
+        <p>{step.summary}</p>
+      </li>
+    );
+  }
   if (step.kind === "error") {
     return (
       <li className="agent-step agent-step--error">
@@ -212,7 +227,57 @@ function StepItem({ step }: { step: AgentStep }) {
   );
 }
 
-function RunView({ run, busy, onStop }: { run: AgentRun; busy: boolean; onStop: () => void }) {
+function FollowUp({ run, onStarted }: { run: AgentRun; onStarted: (run: AgentRun) => void }) {
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const send = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSending(true);
+    setError(null);
+    try {
+      onStarted(await api.startAgent(text.trim(), run.id));
+      setText("");
+    } catch (err) {
+      setError(toApiError(err));
+    } finally {
+      setSending(false);
+    }
+  };
+  return (
+    <form className="agent-follow-up" onSubmit={send}>
+      <label className="field__label" htmlFor="agent-follow-up">
+        Reply to the agent
+      </label>
+      <p className="field__help">It remembers this request and what it did. For example: “yes, do that for the top two”.</p>
+      <div className="agent-follow-up__row">
+        <input
+          id="agent-follow-up"
+          className="input"
+          maxLength={1000}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <button type="submit" className="button" disabled={sending || !text.trim()}>
+          {sending ? "Sending…" : "Send"}
+        </button>
+      </div>
+      {error && <ErrorNotice error={error} onRetry={() => setError(null)} retryLabel="Dismiss" />}
+    </form>
+  );
+}
+
+function RunView({
+  run,
+  busy,
+  onStop,
+  onFollowUp,
+}: {
+  run: AgentRun;
+  busy: boolean;
+  onStop: () => void;
+  onFollowUp: (run: AgentRun) => void;
+}) {
   const active = ACTIVE.includes(run.status);
   const seconds = useElapsed(run.status === "running");
   const groups: [AgentLink["kind"], string][] = [
@@ -225,6 +290,7 @@ function RunView({ run, busy, onStop }: { run: AgentRun; busy: boolean; onStop: 
       <div className="run-panel__head">
         <div>
           <h2 id="run-heading">{active ? "Working on it" : "Last request"}</h2>
+          {run.previous_run_id && <p className="field__help">A reply to an earlier request.</p>}
           <blockquote className="agent-goal">{run.goal}</blockquote>
         </div>
         <div className="button-row">
@@ -274,7 +340,7 @@ function RunView({ run, busy, onStop }: { run: AgentRun; busy: boolean; onStop: 
       {run.answer && (
         <div className="agent-answer">
           <h3>Answer</h3>
-          <p>{run.answer}</p>
+          <p>{withBold(run.answer)}</p>
           <p className="field__help">Written by your local model. The steps above show what it actually did.</p>
         </div>
       )}
@@ -306,6 +372,8 @@ function RunView({ run, busy, onStop }: { run: AgentRun; busy: boolean; onStop: 
           </p>
         </div>
       )}
+
+      {!active && <FollowUp run={run} onStarted={onFollowUp} />}
     </section>
   );
 }
@@ -394,7 +462,19 @@ export function AgentPage() {
         <AboutPanel info={info} />
       </div>
 
-      {run === undefined ? <Loading /> : run ? <RunView run={run} busy={busy} onStop={stop} /> : null}
+      {run === undefined ? (
+        <Loading />
+      ) : run ? (
+        <RunView
+          run={run}
+          busy={busy}
+          onStop={stop}
+          onFollowUp={(r) => {
+            viewing.current = null;
+            setRun(r);
+          }}
+        />
+      ) : null}
 
       {recent.length > 0 && (
         <section className="panel panel--full" aria-labelledby="recent-heading">
@@ -408,7 +488,7 @@ export function AgentPage() {
                   onClick={() => show(r.id)}
                   aria-current={run?.id === r.id ? "true" : undefined}
                 >
-                  {r.goal}
+                  {r.previous_run_id ? `↳ ${r.goal}` : r.goal}
                 </button>
                 <span className="muted">
                   {" "}

@@ -872,7 +872,7 @@ export interface FillReport {
 // ----------------------------------------------------------------------------- AI agent (Phase 10)
 
 export type AgentRunStatus = "running" | "stopping" | "stopped" | "completed" | "failed";
-export type AgentStepKind = "thought" | "tool" | "answer" | "error";
+export type AgentStepKind = "thought" | "tool" | "check" | "answer" | "error";
 export type AgentStepStatus = "ok" | "error" | "refused" | "repeat";
 export type AgentLinkKind = "job" | "resume" | "letter" | "application";
 
@@ -904,6 +904,7 @@ export interface AgentRun {
   model: string;
   tool_calls: number;
   max_tool_calls: number;
+  previous_run_id: number | null;
   steps: AgentStep[];
   made: AgentLink[];
   created_at: string;
@@ -913,6 +914,7 @@ export interface AgentRun {
 export interface AgentRunSummary {
   id: number;
   goal: string;
+  previous_run_id: number | null;
   status: AgentRunStatus;
   message: string;
   tool_calls: number;

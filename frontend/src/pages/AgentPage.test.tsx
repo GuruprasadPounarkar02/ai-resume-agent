@@ -40,6 +40,7 @@ const run = (overrides: Partial<AgentRun> = {}): AgentRun => ({
   model: "qwen2.5:7b",
   tool_calls: 1,
   max_tool_calls: 16,
+  previous_run_id: null,
   steps: [
     step({
       arguments: { min_score: 70, levels: ["graduate"] },
@@ -184,6 +185,34 @@ describe("AI agent page", () => {
     expect(screen.getByText(/qwen2.5:7b works better than coding models/)).toBeInTheDocument();
   });
 
+  it("shows CareerPilot's checks, bold text in answers, and sends replies with their context", async () => {
+    const user = userEvent.setup();
+    const checked = run({
+      status: "completed",
+      tool_calls: 1,
+      answer: "CareerPilot check: the answer below mentions tracker entries, but the agent didn't make any.\n\nI added **Software Engineer** to your tracker.",
+      steps: [
+        ...run().steps,
+        step({ id: 2, position: 1, kind: "check", tool: "", tool_label: "", summary: "The agent said it added jobs to the tracker, but it hadn't." }),
+      ],
+    });
+    const { calls } = mockFetch({
+      "GET /api/agent": () => json(info),
+      "GET /api/agent/runs/current": () => json(checked),
+      "GET /api/agent/runs": () => json([]),
+      "POST /api/agent/runs": () => json(run({ id: 5, previous_run_id: 4, goal: "yes" }), 201),
+    });
+    renderPage();
+    expect(await screen.findByText("CareerPilot check")).toBeInTheDocument();
+    expect(screen.getByText(/said it added jobs to the tracker, but it hadn't/)).toBeInTheDocument();
+    expect(screen.getByText("Software Engineer", { selector: "strong" })).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Reply to the agent"), "yes");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    expect(calls.find((c) => c.key === "POST /api/agent/runs")!.body).toEqual({ goal: "yes", previous_run_id: 4 });
+    expect(await screen.findByText("A reply to an earlier request.")).toBeInTheDocument();
+  });
+
   it("opens an earlier request from the list", async () => {
     const user = userEvent.setup();
     const { calls } = mockFetch({
@@ -191,13 +220,13 @@ describe("AI agent page", () => {
       "GET /api/agent/runs/current": () => json(finished),
       "GET /api/agent/runs": () =>
         json([
-          { id: 4, goal: "Prepare my best match", status: "completed", message: "Done.", tool_calls: 2, made_count: 1, created_at: "2026-10-26T09:00:00Z", finished_at: "2026-10-26T09:03:00Z" },
-          { id: 2, goal: "What's in my tracker?", status: "completed", message: "Done.", tool_calls: 1, made_count: 0, created_at: "2026-10-25T09:00:00Z", finished_at: "2026-10-25T09:01:00Z" },
+          { id: 4, goal: "Prepare my best match", previous_run_id: null, status: "completed", message: "Done.", tool_calls: 2, made_count: 1, created_at: "2026-10-26T09:00:00Z", finished_at: "2026-10-26T09:03:00Z" },
+          { id: 2, goal: "What's in my tracker?", previous_run_id: 1, status: "completed", message: "Done.", tool_calls: 1, made_count: 0, created_at: "2026-10-25T09:00:00Z", finished_at: "2026-10-25T09:01:00Z" },
         ]),
-      "GET /api/agent/runs/2": () => json(run({ id: 2, goal: "What's in my tracker?", status: "completed", answer: "You have 3 applications." })),
+      "GET /api/agent/runs/2": () => json(run({ id: 2, goal: "What's in my tracker?", previous_run_id: 1, status: "completed", answer: "You have 3 applications." })),
     });
     renderPage();
-    await user.click(await screen.findByRole("button", { name: "What's in my tracker?" }));
+    await user.click(await screen.findByRole("button", { name: "↳ What's in my tracker?" }));
     await waitFor(() => expect(calls.some((c) => c.key === "GET /api/agent/runs/2")).toBe(true));
     expect(await screen.findByText("You have 3 applications.")).toBeInTheDocument();
     expect(screen.getByText(/1 to review/)).toBeInTheDocument();

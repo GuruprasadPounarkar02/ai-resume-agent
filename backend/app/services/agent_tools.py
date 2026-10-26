@@ -257,7 +257,13 @@ def find_jobs(ctx: ToolContext, args: FindArgs) -> ToolResult:
     else:
         summary = "No saved jobs match that."
     return ToolResult(
-        data={"jobs": jobs, "total_matching": out.total, "scored": out.has_profile},
+        data={
+            "jobs": jobs,
+            "total_matching": out.total,
+            "scored": out.has_profile,
+            "next": "To act on a job, call get_match, tailor_resume, draft_cover_letter or track_job "
+            "with its job_id. Listing jobs changes nothing.",
+        },
         summary=summary,
         links=[{"kind": "job", "id": j.id, "label": _short(j.title, 60)} for j in rows],
     )

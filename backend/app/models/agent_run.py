@@ -27,6 +27,10 @@ class AgentRun(Base):
     answer: Mapped[str] = mapped_column(Text, nullable=False, default="")
     model: Mapped[str] = mapped_column(String(100), nullable=False, default="")
     tool_calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # A follow-up ("yes, do that") continues from this earlier request.
+    previous_run_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("agent_runs.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -48,7 +52,7 @@ class AgentStep(Base):
         Integer, ForeignKey("agent_runs.id", ondelete="CASCADE"), nullable=False, index=True
     )
     position: Mapped[int] = mapped_column(Integer, nullable=False)
-    # thought | tool | answer | error
+    # thought | tool | check | answer | error  ("check": CareerPilot compared the answer with what was done)
     kind: Mapped[str] = mapped_column(String(10), nullable=False)
     tool: Mapped[str] = mapped_column(String(40), nullable=False, default="")
     arguments: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)

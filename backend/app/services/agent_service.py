@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from datetime import UTC, date, datetime
 from typing import Any
@@ -48,7 +49,7 @@ from app.schemas.agent import (
     AgentStepOut,
     AgentToolInfo,
 )
-from app.services import agent_tools
+from app.services import agent_checks, agent_tools
 from app.services.agent_tools import TOOLS, ToolContext
 from app.services.job_search_service import ClientFactory
 from app.services.job_sources import JobSource
@@ -69,6 +70,11 @@ MAX_TOOL_CALLS = 16
 MAX_TURNS = 12
 MAX_CALLS_PER_TURN = 4
 RESULT_CHARS = 3000
+# Times the agent is sent back when its answer doesn't match the request or what it actually did.
+MAX_NUDGES = 2
+_AFFIRMATIVE = re.compile(
+    r"^\s*(yes|yeah|yep|ok|okay|sure|please|go ahead|do it|do that|please do|yes please|sounds good)\b", re.I
+)
 _AI_GONE = (OllamaUnavailableError, LLMTimeoutError, ModelNotFoundError, ModelNotConfiguredError)
 _CONTROL = threading.Lock()
 
@@ -145,6 +151,27 @@ def _safe_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _recap(run: AgentRun) -> str:
+    """An earlier request as the model sees it in a follow-up: what the tools really did (written
+    by CareerPilot), the job ids involved, and the answer given then."""
+    lines = ["What I did (recorded by CareerPilot):"]
+    jobs: dict[int, str] = {}
+    for step in run.steps:
+        if step.kind == "tool" and step.status in ("ok", "repeat"):
+            lines.append(f"- {step.tool}: {_short(step.summary, 300)}")
+            for link in step.links or []:
+                if link.get("kind") == "job":
+                    jobs.setdefault(int(link["id"]), str(link.get("label", "")))
+    if len(lines) == 1:
+        lines.append("- nothing: no tools were used")
+    if jobs:
+        lines.append(
+            "Jobs involved: " + "; ".join(f"job_id {i}: {_short(t, 60)}" for i, t in list(jobs.items())[:20])
+        )
+    lines.append(f"My answer then: {_short(run.answer, 1500)}")
+    return "\n".join(lines)
+
+
 # ----------------------------------------------------------------------------- reading runs
 
 
@@ -189,6 +216,7 @@ def run_out(db: Session, run: AgentRun) -> AgentRunOut:
         model=run.model,
         tool_calls=run.tool_calls,
         max_tool_calls=MAX_TOOL_CALLS,
+        previous_run_id=run.previous_run_id,
         steps=[
             AgentStepOut(
                 id=s.id,
@@ -214,6 +242,7 @@ def summary_out(db: Session, run: AgentRun) -> AgentRunSummary:
     return AgentRunSummary(
         id=run.id,
         goal=run.goal,
+        previous_run_id=run.previous_run_id,
         status=run.status,  # type: ignore[arg-type]
         message=run.message,
         tool_calls=run.tool_calls,
@@ -264,7 +293,17 @@ def _heal(db: Session, runner: AgentRunner) -> None:
     db.commit()
 
 
-def start(db: Session, llm: LLMService, runner: AgentRunner, goal: str, *, prep_busy: bool) -> AgentRun:
+def start(
+    db: Session,
+    llm: LLMService,
+    runner: AgentRunner,
+    goal: str,
+    *,
+    prep_busy: bool,
+    previous_run_id: int | None = None,
+) -> AgentRun:
+    if previous_run_id is not None:
+        get_or_404(db, previous_run_id)
     with _CONTROL:
         _heal(db, runner)
         if runner.busy or db.scalars(select(AgentRun).where(AgentRun.status.in_(ACTIVE))).first():
@@ -284,7 +323,9 @@ def start(db: Session, llm: LLMService, runner: AgentRunner, goal: str, *, prep_
                 code="ollama_not_ready",
                 status_code=409,
             )
-        run = AgentRun(goal=goal, status="running", model=llm.model or "", message="")
+        run = AgentRun(
+            goal=goal, status="running", model=llm.model or "", message="", previous_run_id=previous_run_id
+        )
         db.add(run)
         db.commit()
         logger.info("agent_run_started id=%s", run.id)
@@ -418,8 +459,20 @@ class AgentRunner:
         )
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": f"{SYSTEM_PROMPT}\n\nToday is {date.today().isoformat()}."},
-            {"role": "user", "content": run.goal},
         ]
+        previous = db.get(AgentRun, run.previous_run_id) if run.previous_run_id else None
+        if previous is not None:
+            # A follow-up: show the model the earlier request, what was really done, and its answer.
+            messages += [
+                {"role": "user", "content": previous.goal},
+                {"role": "assistant", "content": _recap(previous)},
+            ]
+        messages.append({"role": "user", "content": run.goal})
+        wanted = agent_checks.requested(run.goal)
+        if previous is not None and _AFFIRMATIVE.match(run.goal):
+            # "yes" to "Would you like me to tailor your resume?" asks for what was offered.
+            wanted |= agent_checks.requested(previous.answer) | agent_checks.requested(previous.goal)
+        nudges = 0
         specs = agent_tools.specs()
         seen: dict[str, dict[str, Any]] = {}
         timeout = self._settings.ollama_timeout_seconds
@@ -427,7 +480,18 @@ class AgentRunner:
             reply = llm.chat_with_tools(messages, specs, timeout=timeout)
             messages.append(reply.raw_message)
             if not reply.tool_calls:
-                self._answer(db, run, reply.content)
+                done = {st.tool for st in run.steps if st.kind == "tool" and st.status in ("ok", "repeat")}
+                missing = {t for t in wanted - done if TOOLS[t].limit is None or ctx.used[t] < TOOLS[t].limit}
+                false_claims = agent_checks.claimed(reply.content) - done
+                if (missing or false_claims) and nudges < MAX_NUDGES and run.tool_calls < MAX_TOOL_CALLS:
+                    nudges += 1
+                    self._check(db, run, missing, false_claims)
+                    asked = agent_checks.asks_permission(reply.content)
+                    messages.append(
+                        {"role": "user", "content": agent_checks.nudge(missing, false_claims, asked)}
+                    )
+                    continue
+                self._answer(db, run, reply.content, false_claims=false_claims)
                 return
             if reply.content.strip():
                 self._step(db, run, kind="thought", summary=_short(reply.content, 1000))
@@ -536,8 +600,26 @@ class AgentRunner:
         run.steps.append(AgentStep(position=len(run.steps), **fields))
         db.commit()
 
-    def _answer(self, db: Session, run: AgentRun, text: str, note: str = "") -> None:
+    def _check(self, db: Session, run: AgentRun, missing: set[str], false_claims: set[str]) -> None:
+        if false_claims:
+            said = " and ".join(agent_checks.ACTIONS[n]["did"] for n in sorted(false_claims))
+            summary = f"The agent said it {said}, but it hadn't. CareerPilot asked it to actually do it."
+        else:
+            todo = " and ".join(agent_checks.ACTIONS[n]["thing"] for n in sorted(missing))
+            summary = (
+                f"The agent stopped before making the {todo} you asked for. CareerPilot asked it to continue."
+            )
+        self._step(db, run, kind="check", summary=summary)
+        logger.info("agent_check run=%s missing=%d false_claims=%d", run.id, len(missing), len(false_claims))
+
+    def _answer(
+        self, db: Session, run: AgentRun, text: str, note: str = "", false_claims: set[str] | None = None
+    ) -> None:
         answer = _short(text or "", 4000) or "Done."
+        if false_claims:
+            fix = agent_checks.correction(false_claims)
+            self._step(db, run, kind="check", summary=fix)
+            answer = f"{fix}\n\n{answer}"
         run.answer = answer
         self._step(db, run, kind="answer", summary=answer)
         self._finish(db, run, "completed", note or "Done.")

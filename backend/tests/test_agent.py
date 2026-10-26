@@ -505,3 +505,131 @@ def test_text_that_only_looks_like_a_call_is_an_answer():
     assert [(c.name, c.arguments) for c in _tool_calls_from_text(fenced, known)] == [
         ("find_jobs", {"limit": 3})
     ]
+
+
+# ----------------------------------------------------------------------------- answers checked against steps
+
+
+def test_an_answer_claiming_work_that_wasnt_done_is_sent_back(make_app):
+    """What a small model did: looked at the jobs, then said it had added them to the tracker."""
+    ollama = ScriptedOllama(
+        [
+            calls(("find_jobs", {"min_score": 50})),
+            answer(
+                "I've added the following jobs to your tracker:\n1. Graduate Python Developer\n2. Contoso"
+            ),
+            calls(("track_job", {"job_id": 1}), ("track_job", {"job_id": 2})),
+            answer("I added Graduate Python Developer and Junior Backend Engineer to your tracker."),
+        ]
+    )
+    client = make_app(ollama)
+    run = run_goal(client, "Add every job scoring over 50 to my tracker")
+    assert tool_steps(run) == [("find_jobs", "ok"), ("track_job", "ok"), ("track_job", "ok")]
+    check = next(s for s in run["steps"] if s["kind"] == "check")
+    assert "said it added jobs to the tracker, but it hadn't" in check["summary"]
+    # The model was told plainly, and asked to really do it.
+    nudge = ollama.agent_requests[2]["messages"][-1]
+    assert nudge["role"] == "user" and "you never called track_job" in nudge["content"]
+    assert count(client, Application) == 2
+    assert run["answer"].startswith("I added Graduate Python Developer")
+
+
+def test_an_answer_that_keeps_claiming_work_gets_a_correction(make_app):
+    lie = answer("I've added the jobs to your tracker.")
+    ollama = ScriptedOllama([calls(("find_jobs", {})), lie, lie, lie])
+    client = make_app(ollama)
+    run = run_goal(client, "Add my best jobs to my tracker")
+    assert [s["kind"] for s in run["steps"]].count("check") == agent_service.MAX_NUDGES + 1
+    assert run["answer"].startswith("CareerPilot check: the answer below mentions tracker entries")
+    assert "the agent didn't make any" in run["answer"]
+    assert count(client, Application) == 0 and run["made"] == []
+
+
+def test_asking_permission_for_what_was_asked_is_sent_back(make_app):
+    ollama = ScriptedOllama(
+        [
+            calls(("find_jobs", {"limit": 3})),
+            answer(
+                "I found 3 jobs. Would you like me to tailor your resume and cover letter "
+                "for any of these jobs?"
+            ),
+            calls(("tailor_resume", {"job_id": 1}), ("draft_cover_letter", {"job_id": 1})),
+            answer("I made a tailored resume and a cover letter for Graduate Python Developer."),
+        ]
+    )
+    client = make_app(ollama)
+    run = run_goal(client, "prepare 3 applications, tailor my resume and cover page")
+    assert ("tailor_resume", "ok") in tool_steps(run) and ("draft_cover_letter", "ok") in tool_steps(run)
+    nudge = ollama.agent_requests[2]["messages"][-1]["content"]
+    assert "Don't ask for permission" in nudge
+    assert [m["kind"] for m in run["made"]] == ["resume", "letter"]
+
+
+def test_questions_are_answered_without_being_sent_back(make_app):
+    ollama = ScriptedOllama(
+        [calls(("find_jobs", {})), answer("Graduate Python Developer is your best match.")]
+    )
+    client = make_app(ollama)
+    run = run_goal(client, "Which of my saved jobs am I the strongest match for, and why?")
+    assert all(s["kind"] != "check" for s in run["steps"])
+    assert len(ollama.agent_requests) == 2
+
+
+def test_a_follow_up_continues_from_the_earlier_request(make_app):
+    ollama = ScriptedOllama(
+        [
+            calls(("find_jobs", {"limit": 2, "include_tracked": True})),
+            answer(
+                "Your best match is Graduate Python Developer. "
+                "Would you like me to tailor your resume for it?"
+            ),
+            calls(("tailor_resume", {"job_id": 1})),
+            answer("Done: a tailored resume for Graduate Python Developer is waiting for your review."),
+        ]
+    )
+    client = make_app(ollama)
+    first = run_goal(client, "Which saved job suits me best?")
+    started = client.post("/api/agent/runs", json={"goal": "yes", "previous_run_id": first["id"]})
+    assert started.status_code == 201, started.text
+    assert client.app.state.agent_runner.wait(30)
+    second = client.get(f"/api/agent/runs/{started.json()['id']}").json()
+    assert second["previous_run_id"] == first["id"]
+    assert tool_steps(second) == [("tailor_resume", "ok")]
+    # The model saw the earlier request, a recap of what was really done (with job ids), then "yes".
+    messages = ollama.agent_requests[2]["messages"]
+    assert messages[1] == {"role": "user", "content": "Which saved job suits me best?"}
+    assert messages[2]["role"] == "assistant" and "job_id 1:" in messages[2]["content"]
+    assert "Would you like me to tailor" in messages[2]["content"]
+    assert messages[3] == {"role": "user", "content": "yes"}
+    assert client.post("/api/agent/runs", json={"goal": "yes", "previous_run_id": 999}).status_code == 404
+
+
+def test_reading_requests_and_claims():
+    from app.services.agent_checks import asks_permission, claimed, requested
+
+    full = {"tailor_resume", "draft_cover_letter", "track_job"}
+    assert requested("prepare 3 applications apply queue, tailor my resume and cover page") == full
+    assert (
+        requested("Find graduate Python roles I match well and prepare the best two for my review.") == full
+    )
+    assert requested("Add every job scoring over 80 to my tracker") == {"track_job"}
+    assert requested("Tailor my resume and write a cover letter for the Harbour job") == {
+        "tailor_resume",
+        "draft_cover_letter",
+    }
+    for question in (
+        "search jobs in london which matches my resume",
+        "What's waiting in my tracker, and what should I do next?",
+        "What skills am I missing for my top match?",
+    ):
+        assert requested(question) == set(), question
+
+    assert claimed("I've added the following jobs to your tracker:") == {"track_job"}
+    assert claimed("I tailored your resume and drafted a cover letter.") == {
+        "tailor_resume",
+        "draft_cover_letter",
+    }
+    assert claimed("I haven't added anything to your tracker yet.") == set()
+    assert claimed("Please review and approve the resumes and cover letters.") == set()
+    assert claimed("Would you like me to tailor your resume?") == set()
+    assert asks_permission("Would you like me to tailor your resume?")

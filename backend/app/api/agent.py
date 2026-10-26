@@ -34,7 +34,14 @@ def start(
     llm: LLMService = Depends(get_llm_service),
     runner: service.AgentRunner = Depends(get_runner),
 ) -> AgentRunOut:
-    run = service.start(db, llm, runner, payload.goal, prep_busy=request.app.state.prep_runner.busy)
+    run = service.start(
+        db,
+        llm,
+        runner,
+        payload.goal,
+        prep_busy=request.app.state.prep_runner.busy,
+        previous_run_id=payload.previous_run_id,
+    )
     return service.run_out(db, run)
 
 

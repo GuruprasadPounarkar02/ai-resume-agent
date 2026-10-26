@@ -3380,3 +3380,26 @@ a.button {
     gap: 0.25rem;
   }
 }
+.agent-step--check .agent-step__who {
+  color: var(--caution);
+}
+.agent-step--check p {
+  color: var(--ink);
+}
+.agent-follow-up {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+.agent-follow-up .field__help {
+  margin: 0.15rem 0 0.5rem;
+}
+.agent-follow-up__row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+.agent-follow-up__row .input {
+  flex: 1;
+  min-width: 0;
+}

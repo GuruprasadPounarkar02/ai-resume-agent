@@ -69,6 +69,29 @@ All of these are enforced in code, not left to the model:
 - **One thing at a time:** the agent doesn't start while applications are being prepared, preparing and deleting
   data wait while the agent works, and only one agent request runs at once.
 
+## Answers are checked against what was done
+
+Small models sometimes stop early ("Would you like me to tailor your resume?") or claim work they never did ("I've
+added these jobs to your tracker" without adding any). Before an answer is accepted, CareerPilot compares it with the
+steps that actually ran (`agent_checks.py`):
+
+- **Asked for but not done:** if your request asks for tailored resumes, cover letters or tracker entries ("prepare 3
+  applications", "add every job over 80 to my tracker") and none were made, the agent is sent back to do it, and told
+  not to ask for permission you already gave.
+- **Claimed but not done:** if the answer says it made something no tool made, the agent is told so and asked to
+  actually do it.
+- Each of these shows as a **CareerPilot check** step. After two tries, an answer that still claims work that wasn't
+  done is shown with a correction at the top, so you're never told something happened when it didn't.
+
+The checks match words, not meaning, so a question such as "what's in my tracker?" is answered normally.
+
+## Replying to the agent
+
+Under a finished request, **Reply to the agent** continues the conversation: "yes", "do that for the top two",
+"now write the cover letters too". The agent sees your earlier request, a record of what was really done (written by
+CareerPilot, with the job ids), and its earlier answer. A plain "yes" to "Would you like me to tailor your resume?"
+counts as asking for it. Typing in the box at the top starts a fresh request with no memory of earlier ones.
+
 ## Choosing a model
 
 The agent needs a model that supports tool calling in Ollama, such as `qwen2.5:7b` (recommended) or `llama3.1:8b`.
@@ -96,7 +119,7 @@ run ids, tool names and outcomes, never what you asked or what the model wrote.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/agent` | The tools, their limits and the model in use |
-| POST | `/api/agent/runs` | Start a request: `{"goal": "..."}` |
+| POST | `/api/agent/runs` | Start a request: `{"goal": "..."}`, or reply to one: `{"goal": "yes", "previous_run_id": 4}` |
 | GET | `/api/agent/runs/current` | The latest request, with every step and what it made |
 | GET | `/api/agent/runs`, `/api/agent/runs/{id}` | Recent requests, one request |
 | POST | `/api/agent/runs/{id}/stop` | Stop before the next step |
