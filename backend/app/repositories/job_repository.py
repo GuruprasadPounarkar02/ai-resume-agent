@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
-from sqlalchemy import Select, and_, func, or_, select
+from sqlalchemy import Select, and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.models import Job, JobMatch, JobSearchRun, JobSourceRequest
@@ -158,6 +158,20 @@ def count_requests_since(db: Session, source: str, since: datetime) -> int:
                 JobSourceRequest.source == source, JobSourceRequest.requested_at >= since
             )
         )
+        or 0
+    )
+
+
+def forget_saved_results(db: Session) -> int:
+    """After saved jobs are deleted, stop reusing the requests that found them.
+
+    A search within a site's minimum interval shows the jobs already saved instead of asking again.
+    Once those jobs are deleted there's nothing to show, so the next search must ask again. The
+    request rows are kept (with no status) so each site's daily limit still counts them."""
+    return (
+        db.execute(
+            update(JobSourceRequest).where(JobSourceRequest.status_code == 200).values(status_code=None)
+        ).rowcount
         or 0
     )
 

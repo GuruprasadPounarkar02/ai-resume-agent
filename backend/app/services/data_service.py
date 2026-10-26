@@ -35,6 +35,7 @@ from app.models import (
     Resume,
     ResumeVersion,
 )
+from app.repositories import job_repository
 from app.schemas.data import DataSummary, DeleteResult, DeleteScope, FolderUsage
 from app.services import resume_version_service
 from app.services.preferences import load_job_preferences, load_match_weights
@@ -280,6 +281,7 @@ def delete_data(db: Session, settings: Settings, scope: DeleteScope, confirm: st
         db.execute(Job.__table__.update().where(Job.duplicate_of_id.in_(ids)).values(duplicate_of_id=None))
         run("job_matches", delete(JobMatch).where(JobMatch.job_id.in_(ids)))
         run("jobs", delete(Job).where(Job.id.in_(ids)))
+        job_repository.forget_saved_results(db)
     elif scope == "applications":
         run("application_events", delete(ApplicationEvent))
         run("applications", delete(Application))
@@ -299,6 +301,7 @@ def delete_data(db: Session, settings: Settings, scope: DeleteScope, confirm: st
         db.execute(Job.__table__.update().values(duplicate_of_id=None))
         run("jobs", delete(Job))
         run("search_runs", delete(JobSearchRun))
+        job_repository.forget_saved_results(db)
         run("profiles", delete(CandidateProfile))
         run("resumes", delete(Resume))
         run("settings", delete(AppSetting))

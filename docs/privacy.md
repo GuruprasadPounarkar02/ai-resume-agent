@@ -139,10 +139,14 @@ settings. Your requests and their steps are stored so you can review them, expor
 - **Delete** one of: generated DOCX files (recreated when downloaded again), job listings you haven't acted on, all
   applications, all tailored resumes and cover letters, or everything (resumes and files, profile, jobs, documents,
   applications and saved settings). Each needs you to type DELETE (the API needs `"confirm": "DELETE"`), and isn't
-  possible while applications are being prepared in the background.
+  possible while applications are being prepared in the background or the AI agent is working. "Everything" also
+  clears your job preferences and the Greenhouse and Lever companies you added, so add them again in Settings
+  before searching.
 
 After deleting, the SQLite file is compacted (`VACUUM`) so deleted text doesn't remain in unused parts of the file. The
 record of requests made to job sites is kept, so their daily limits are still respected; it holds no personal data.
+Deleting job listings also stops CareerPilot showing "results fetched earlier" for those sites, so **Search now**
+asks them again straight away (within the daily limits) instead of pointing at listings that no longer exist.
 Files aren't encrypted by CareerPilot: use your operating system's disk encryption for protection at rest.
 
 ## Untrusted input

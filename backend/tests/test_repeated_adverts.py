@@ -115,3 +115,22 @@ def test_a_copy_you_acted_on_stays_its_own_job(make_client):
     assert items[0]["location"].startswith("Ilford")
     assert items[0]["user_state"] == "shortlisted"
     assert [d["location"] for d in items[0]["also_listed_on"]] == ["Birmingham, United Kingdom"]
+
+
+def test_searching_again_after_deleting_jobs_brings_them_back(make_client):
+    """Sites are asked at most every so often, and a search in between shows the results already saved.
+    Once those results are deleted, there's nothing to show, so the next search must ask again."""
+    sites = board(greenhouse_job(1, TITLE, location="Birmingham, United Kingdom", content=ADVERT))
+    client = make_client(sites)
+    assert len(search(client)) == 1
+    assert len(search(client)) == 1  # reused, not asked again
+    assert sites.count(GREENHOUSE) == 1
+
+    for scope in ("untracked_jobs", "everything"):
+        client.post("/api/data/delete", json={"scope": scope, "confirm": "DELETE"}).raise_for_status()
+        if scope == "everything":  # saved settings go too
+            client.put("/api/settings", json=PREFS).raise_for_status()
+            client.put("/api/jobs/sources", json={"greenhouse_boards": ["brightwave"]}).raise_for_status()
+        assert client.get("/api/jobs").json()["items"] == []
+        assert len(search(client)) == 1, scope
+    assert sites.count(GREENHOUSE) == 3
