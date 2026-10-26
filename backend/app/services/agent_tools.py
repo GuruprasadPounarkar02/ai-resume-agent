@@ -29,6 +29,7 @@ from app.models import Job
 from app.repositories.job_repository import JobFilters
 from app.schemas.application import STATUS_LABELS, ApplicationCreate, ApplicationStatus
 from app.schemas.job import ExperienceLevel, JobSearchRequest
+from app.schemas.settings import COUNTRY_SUGGESTIONS
 from app.services import (
     application_service,
     cover_letter_service,
@@ -143,10 +144,58 @@ class SearchArgs(_Args):
     )
 
 
+# Short names and cities models often use, mapped to the country names job sources understand.
+_COUNTRY_ALIASES = {
+    "uk": "United Kingdom",
+    "u.k.": "United Kingdom",
+    "gb": "United Kingdom",
+    "great britain": "United Kingdom",
+    "britain": "United Kingdom",
+    "england": "United Kingdom",
+    "scotland": "United Kingdom",
+    "wales": "United Kingdom",
+    "london": "United Kingdom",
+    "manchester": "United Kingdom",
+    "birmingham": "United Kingdom",
+    "leeds": "United Kingdom",
+    "bristol": "United Kingdom",
+    "edinburgh": "United Kingdom",
+    "glasgow": "United Kingdom",
+    "cardiff": "United Kingdom",
+    "swansea": "United Kingdom",
+    "bangalore": "India",
+    "bengaluru": "India",
+    "mumbai": "India",
+    "delhi": "India",
+    "hyderabad": "India",
+    "pune": "India",
+    "chennai": "India",
+    "dublin": "Ireland",
+    "berlin": "Germany",
+    "munich": "Germany",
+    "amsterdam": "Netherlands",
+    "paris": "France",
+    "remote": "Remote (Europe)",
+}
+
+
+def _countries(values: list[str]) -> list[str] | None:
+    known = {c.casefold(): c for c in COUNTRY_SUGGESTIONS}
+    out: list[str] = []
+    for value in values:
+        key = " ".join(value.split()).casefold()
+        name = known.get(key) or _COUNTRY_ALIASES.get(key) or _short(value, 60)
+        if name and name not in out:
+            out.append(name)
+    return out or None
+
+
 def search_jobs(ctx: ToolContext, args: SearchArgs) -> ToolResult:
+    # An empty list means "use my saved ones", not "search for nothing".
+    roles = [_short(r, 80) for r in (args.roles or []) if r.strip()]
     request = JobSearchRequest(
-        roles=[_short(r, 80) for r in args.roles] if args.roles else None,
-        countries=[_short(c, 60) for c in args.countries] if args.countries else None,
+        roles=roles or None,
+        countries=_countries(args.countries or []),
     )
     result = job_search_service.run_search(
         ctx.db, ctx.sources, ctx.client_factory, load_job_preferences(ctx.db), request

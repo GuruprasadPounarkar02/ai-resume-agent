@@ -140,6 +140,44 @@ def _parse_tool_calls(message: dict[str, Any]) -> list[ToolCall]:
     return calls
 
 
+_TOOL_TAG = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.S)
+_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.S)
+
+
+def _tool_calls_from_text(content: str, known: set[str]) -> list[ToolCall]:
+    """Tool calls some models write as text instead of using Ollama's tool-calling field.
+
+    Coding models (for example qwen2.5-coder) often reply with ``{"name": ..., "arguments": {...}}``
+    as plain text, sometimes inside ``<tool_call>`` tags or a code fence. Only calls naming one of
+    the tools offered are accepted, so ordinary text is never mistaken for a call; the calls then go
+    through exactly the same checks as native ones."""
+    text = content.strip()
+    if not text:
+        return []
+    chunks = _TOOL_TAG.findall(text) or _FENCE.findall(text) or [text]
+    calls: list[ToolCall] = []
+    for chunk in chunks:
+        try:
+            parsed = json.loads(chunk)
+        except ValueError:
+            return []
+        for item in parsed if isinstance(parsed, list) else [parsed]:
+            if not isinstance(item, dict):
+                return []
+            fn = item.get("function") if isinstance(item.get("function"), dict) else item
+            name = fn.get("name")
+            args = fn.get("arguments", fn.get("parameters", {}))
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args) if args.strip() else {}
+                except ValueError:
+                    return []
+            if name not in known or not isinstance(args, dict):
+                return []
+            calls.append(ToolCall(name=name, arguments=args))
+    return calls
+
+
 # --------------------------------------------------------------------------- status
 
 
@@ -369,7 +407,19 @@ class LLMService:
         raw = {"role": "assistant", "content": content}
         if message.get("tool_calls"):
             raw["tool_calls"] = message["tool_calls"]
-        return ToolReply(content=content, tool_calls=_parse_tool_calls(message), raw_message=raw)
+            return ToolReply(content=content, tool_calls=_parse_tool_calls(message), raw_message=raw)
+        known = {t.get("function", {}).get("name") for t in tools}
+        written = _tool_calls_from_text(content, known)
+        if written:
+            logger.info("llm_tool_calls_from_text model=%s calls=%d", self.model, len(written))
+            # Keep the conversation in the standard shape, as if the model had used the tool field.
+            raw = {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{"function": {"name": c.name, "arguments": c.arguments}} for c in written],
+            }
+            return ToolReply(content="", tool_calls=written, raw_message=raw)
+        return ToolReply(content=content, tool_calls=[], raw_message=raw)
 
     def generate_structured(
         self,

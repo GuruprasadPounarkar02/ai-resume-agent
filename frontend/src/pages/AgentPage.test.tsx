@@ -172,6 +172,18 @@ describe("AI agent page", () => {
     expect(screen.getByText("Failed")).toBeInTheDocument();
   });
 
+  it("says when the agent didn't use any tools", async () => {
+    mockFetch({
+      "GET /api/agent": () => json(info),
+      "GET /api/agent/runs/current": () =>
+        json(run({ status: "completed", tool_calls: 0, steps: [], answer: '{"name": "search_jobs"}' })),
+      "GET /api/agent/runs": () => json([]),
+    });
+    renderPage();
+    expect(await screen.findByText(/answered without using any tools/)).toBeInTheDocument();
+    expect(screen.getByText(/qwen2.5:7b works better than coding models/)).toBeInTheDocument();
+  });
+
   it("opens an earlier request from the list", async () => {
     const user = userEvent.setup();
     const { calls } = mockFetch({

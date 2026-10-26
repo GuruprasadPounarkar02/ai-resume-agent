@@ -467,3 +467,41 @@ def test_chat_with_tools_explains_models_without_tool_support():
     with pytest.raises(ToolsNotSupportedError) as info:
         llm.chat_with_tools([], [])
     assert info.value.code == "model_no_tools"
+
+
+def test_tool_calls_written_as_text_are_used(make_app):
+    """Coding models such as qwen2.5-coder often write the call as JSON text instead of using
+    Ollama's tool field. Those calls still run, through the same checks."""
+    sites = FakeJobSites().on(GREENHOUSE, {"jobs": [greenhouse_job(50, "Junior Python Developer")]})
+    written = {"name": "search_jobs", "arguments": {"countries": ["UK"], "roles": []}}
+    ollama = ScriptedOllama(
+        [
+            {"content": json.dumps(written)},
+            {"content": '<tool_call>\n{"name": "find_jobs", "arguments": {"query": "London"}}\n</tool_call>'},
+            answer("Here are your London matches."),
+        ]
+    )
+    client = make_app(ollama, sites=sites)
+    client.put("/api/jobs/sources", json={"greenhouse_boards": ["brightwave"]}).raise_for_status()
+    run = run_goal(client, "search jobs in london which matches my resume")
+    assert tool_steps(run) == [("search_jobs", "ok"), ("find_jobs", "ok")]
+    assert run["answer"] == "Here are your London matches."
+    # "UK" became the country name the sources use, and an empty role list meant the saved roles.
+    sent = json.loads(tool_messages(ollama.agent_requests[1])[0]["content"])
+    assert sent["countries"] == ["United Kingdom"] and sent["roles"]
+    # The call went back into the conversation in the standard tool-call shape.
+    assistant = [m for m in ollama.agent_requests[1]["messages"] if m["role"] == "assistant"][0]
+    assert assistant["tool_calls"][0]["function"]["name"] == "search_jobs" and assistant["content"] == ""
+
+
+def test_text_that_only_looks_like_a_call_is_an_answer():
+    from app.services.llm_service import _tool_calls_from_text
+
+    known = {"find_jobs"}
+    assert _tool_calls_from_text("I found three jobs for you.", known) == []
+    assert _tool_calls_from_text('{"name": "delete_everything", "arguments": {}}', known) == []
+    assert _tool_calls_from_text('{"answer": 42}', known) == []
+    fenced = '```json\n[{"name": "find_jobs", "parameters": {"limit": 3}}]\n```'
+    assert [(c.name, c.arguments) for c in _tool_calls_from_text(fenced, known)] == [
+        ("find_jobs", {"limit": 3})
+    ]

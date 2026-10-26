@@ -72,7 +72,10 @@ All of these are enforced in code, not left to the model:
 ## Choosing a model
 
 The agent needs a model that supports tool calling in Ollama, such as `qwen2.5:7b` (recommended) or `llama3.1:8b`.
-If your model doesn't, the request stops with a message saying so. Check yours with the optional test:
+If your model doesn't, the request stops with a message saying so. Some models, especially coding models such as
+`qwen2.5-coder`, write the tool call as JSON text instead of using Ollama's tool field; CareerPilot recognises those
+calls (only for the tools it offered) and runs them through the same checks. If a request finishes without using any
+tools, the page says so. Check yours with the optional test:
 
 ```bash
 RUN_OLLAMA_TESTS=1 pytest -m ollama   # includes a tool-calling check

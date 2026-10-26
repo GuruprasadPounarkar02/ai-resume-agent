@@ -243,6 +243,16 @@ function RunView({ run, busy, onStop }: { run: AgentRun; busy: boolean; onStop: 
         {run.message && !active && ` · ${run.message}`}
       </p>
 
+      {run.status === "completed" && !run.steps.some((s) => s.kind === "tool") && (
+        <div className="notice notice--warn" role="status">
+          <p className="notice__message">The agent answered without using any tools, so nothing was searched or made.</p>
+          <p className="notice__hint">
+            If you expected results, ask again more specifically. If its answer looks like code, your model isn’t
+            calling tools properly: a general model such as qwen2.5:7b works better than coding models.
+          </p>
+        </div>
+      )}
+
       <ol className="agent-steps">
         {run.steps.map((step) => (
           <StepItem key={step.id} step={step} />
