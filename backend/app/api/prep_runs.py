@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_llm_service
 from app.database import get_db
 from app.schemas.prep import PrepCriteria, PrepPreview, PrepRunOut
+from app.services import agent_service
 from app.services import prep_service as service
 from app.services.llm_service import LLMService
 
@@ -31,10 +32,12 @@ def preview(criteria: PrepCriteria, db: Session = Depends(get_db)) -> PrepPrevie
 )
 def start(
     criteria: PrepCriteria,
+    request: Request,
     db: Session = Depends(get_db),
     llm: LLMService = Depends(get_llm_service),
     runner: service.PrepRunner = Depends(get_runner),
 ) -> PrepRunOut:
+    agent_service.ensure_idle(request.app.state.agent_runner)
     return service.run_out(service.start(db, llm, runner, criteria))
 
 
@@ -66,8 +69,10 @@ def stop(
 )
 def continue_run(
     run_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     llm: LLMService = Depends(get_llm_service),
     runner: service.PrepRunner = Depends(get_runner),
 ) -> PrepRunOut:
+    agent_service.ensure_idle(request.app.state.agent_runner)
     return service.run_out(service.resume(db, llm, runner, service.get_or_404(db, run_id)))

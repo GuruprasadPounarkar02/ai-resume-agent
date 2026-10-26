@@ -7,7 +7,8 @@ contain resume data) — only operational metadata such as model name and timing
 Ollama endpoints used:
   GET  /api/version  – is the server up?
   GET  /api/tags     – which models are installed?
-  POST /api/chat     – run a prompt (non-streaming, optional JSON schema output)
+  POST /api/chat     – run a prompt (non-streaming, optional JSON schema output,
+                       or with tool definitions for the agent)
 """
 
 from __future__ import annotations
@@ -89,6 +90,54 @@ class LLMResponseError(LLMError):
 
     def __init__(self, message: str = "The local model returned a response that could not be used.") -> None:
         super().__init__(message, hint="Try again, or use a larger or more capable model.")
+
+
+class ToolsNotSupportedError(LLMError):
+    status_code = 409
+    code = "model_no_tools"
+
+    def __init__(self, model: str) -> None:
+        super().__init__(
+            f"The model '{model}' can't use tools, which the AI agent needs.",
+            hint="Use a model with tool calling, such as qwen2.5:7b or llama3.1:8b "
+            "(ollama pull qwen2.5:7b), set OLLAMA_MODEL in backend/.env and restart the backend.",
+        )
+
+
+# --------------------------------------------------------------------------- tool calling
+
+
+@dataclass
+class ToolCall:
+    name: str
+    arguments: dict[str, Any]
+
+
+@dataclass
+class ToolReply:
+    """One assistant turn: any text it wrote, and the tools it asked to call."""
+
+    content: str
+    tool_calls: list[ToolCall]
+    # The assistant message exactly as Ollama returned it, to send back in the conversation.
+    raw_message: dict[str, Any]
+
+
+def _parse_tool_calls(message: dict[str, Any]) -> list[ToolCall]:
+    calls: list[ToolCall] = []
+    for item in message.get("tool_calls") or []:
+        fn = (item or {}).get("function") or {}
+        name = fn.get("name")
+        args = fn.get("arguments", {})
+        if isinstance(args, str):  # some versions send the arguments as a JSON string
+            try:
+                args = json.loads(args) if args.strip() else {}
+            except ValueError:
+                args = {"__invalid__": args[:200]}
+        if not isinstance(name, str) or not name:
+            continue
+        calls.append(ToolCall(name=name, arguments=args if isinstance(args, dict) else {}))
+    return calls
 
 
 # --------------------------------------------------------------------------- status
@@ -243,31 +292,8 @@ class LLMService:
 
     # -- inference ---------------------------------------------------------
 
-    def chat(
-        self,
-        messages: list[dict[str, str]],
-        *,
-        json_schema: dict[str, Any] | None = None,
-        temperature: float = 0.0,
-        timeout: float | None = None,
-    ) -> str:
-        """Send a non-streaming chat request and return the assistant text."""
-        if not self.model:
-            raise ModelNotConfiguredError()
-        timeout = timeout or self.timeout
-
-        options: dict[str, Any] = {"temperature": temperature}
-        if self.num_ctx:
-            options["num_ctx"] = self.num_ctx
-        body: dict[str, Any] = {
-            "model": self.model,
-            "messages": messages,
-            "stream": False,
-            "options": options,
-        }
-        if json_schema is not None:
-            body["format"] = json_schema
-
+    def _post_chat(self, body: dict[str, Any], timeout: float) -> dict[str, Any]:
+        """POST /api/chat and return the assistant message, mapping failures to clear errors."""
         started = time.perf_counter()
         try:
             with self._client(timeout) as client:
@@ -282,20 +308,68 @@ class LLMService:
 
         elapsed = time.perf_counter() - started
         if resp.status_code == 404:
-            raise ModelNotFoundError(self.model)
+            raise ModelNotFoundError(self.model or "")
         if resp.status_code >= 400:
             logger.warning("llm_http_error model=%s status=%s", self.model, resp.status_code)
+            if "tools" in body and "support tools" in resp.text.lower():
+                raise ToolsNotSupportedError(self.model or "")
             raise LLMResponseError(f"Ollama returned an error (HTTP {resp.status_code}).")
-
         try:
-            content = resp.json()["message"]["content"]
+            message = resp.json()["message"]
+            if not isinstance(message, dict):
+                raise TypeError
         except (ValueError, KeyError, TypeError) as exc:
             raise LLMResponseError() from exc
-
         logger.info(
-            "llm_chat model=%s seconds=%.2f structured=%s", self.model, elapsed, json_schema is not None
+            "llm_chat model=%s seconds=%.2f structured=%s tools=%s",
+            self.model,
+            elapsed,
+            "format" in body,
+            "tools" in body,
         )
-        return content or ""
+        return message
+
+    def _body(self, messages: list[dict[str, Any]], temperature: float) -> dict[str, Any]:
+        if not self.model:
+            raise ModelNotConfiguredError()
+        options: dict[str, Any] = {"temperature": temperature}
+        if self.num_ctx:
+            options["num_ctx"] = self.num_ctx
+        return {"model": self.model, "messages": messages, "stream": False, "options": options}
+
+    def chat(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        json_schema: dict[str, Any] | None = None,
+        temperature: float = 0.0,
+        timeout: float | None = None,
+    ) -> str:
+        """Send a non-streaming chat request and return the assistant text."""
+        body = self._body(messages, temperature)
+        if json_schema is not None:
+            body["format"] = json_schema
+        message = self._post_chat(body, timeout or self.timeout)
+        return message.get("content") or ""
+
+    def chat_with_tools(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        *,
+        temperature: float = 0.0,
+        timeout: float | None = None,
+    ) -> ToolReply:
+        """One agent turn: the model either answers in text or asks to call some of ``tools``
+        (Ollama's function-calling format). The caller runs the tools; nothing runs here."""
+        body = self._body(messages, temperature)
+        body["tools"] = tools
+        message = self._post_chat(body, timeout or self.timeout)
+        content = message.get("content") or ""
+        raw = {"role": "assistant", "content": content}
+        if message.get("tool_calls"):
+            raw["tool_calls"] = message["tool_calls"]
+        return ToolReply(content=content, tool_calls=_parse_tool_calls(message), raw_message=raw)
 
     def generate_structured(
         self,

@@ -1,6 +1,7 @@
 import { Route, Routes } from "react-router-dom";
 import { useDocumentTitle } from "./hooks/useDocumentTitle";
 import { AppLayout } from "./layouts/AppLayout";
+import { AgentPage } from "./pages/AgentPage";
 import { ApplicationPage } from "./pages/ApplicationPage";
 import { ApplicationsPage } from "./pages/ApplicationsPage";
 import { ApplyQueuePage } from "./pages/ApplyQueuePage";
@@ -42,6 +43,7 @@ export function App() {
         <Route path="applications" element={<ApplicationsPage />} />
         <Route path="applications/:id" element={<ApplicationPage />} />
         <Route path="queue" element={<ApplyQueuePage />} />
+        <Route path="agent" element={<AgentPage />} />
         <Route path="preflight" element={<PreflightPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFound />} />

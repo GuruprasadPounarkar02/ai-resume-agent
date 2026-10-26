@@ -1,4 +1,7 @@
 import type {
+  AgentInfo,
+  AgentRun,
+  AgentRunSummary,
   AppSettings,
   ApiErrorBody,
   ApplicationCreate,
@@ -202,6 +205,13 @@ export const api = {
   currentPrepRun: () => request<PrepRun | null>("/api/prep-runs/current"),
   stopPrepRun: (id: number) => request<PrepRun>(`/api/prep-runs/${id}/stop`, { method: "POST" }),
   continuePrepRun: (id: number) => request<PrepRun>(`/api/prep-runs/${id}/continue`, { method: "POST" }),
+  agentInfo: () => request<AgentInfo>("/api/agent"),
+  startAgent: (goal: string) =>
+    request<AgentRun>("/api/agent/runs", { method: "POST", body: JSON.stringify({ goal }) }),
+  currentAgentRun: () => request<AgentRun | null>("/api/agent/runs/current"),
+  agentRun: (id: number) => request<AgentRun>(`/api/agent/runs/${id}`),
+  agentRuns: () => request<AgentRunSummary[]>("/api/agent/runs"),
+  stopAgent: (id: number) => request<AgentRun>(`/api/agent/runs/${id}/stop`, { method: "POST" }),
   dataSummary: () => request<DataSummary>("/api/data/summary"),
   dataExportUrl: () => `${BASE}/api/data/export`,
   deleteData: (scope: DeleteScope, confirm: string) =>

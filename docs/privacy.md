@@ -121,6 +121,13 @@ your details on another website, and only that one page. Nothing is sent until y
   browser has finished with them; anything left there (for example after a crash) is removed when CareerPilot starts.
 - History and logs record that a form was opened and how many fields were filled, never the values.
 
+## AI agent
+
+The agent uses only your local model and the local database. Its one network action is `search_jobs`, the same search
+as **Search now**. It can make drafts and tracker entries but has no tool to approve, apply, submit, delete or change
+settings. Your requests and their steps are stored so you can review them, exported with your data and removed by
+**Delete everything**; logs hold run ids, tool names and outcomes only. See [agent.md](agent.md).
+
 ## Your data: export and deletion
 
 **Settings → Your data** shows where the data folder is and what it holds, and offers:

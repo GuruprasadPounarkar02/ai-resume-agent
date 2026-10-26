@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
 from app.api import (
+    agent,
     applications,
     cover_letters,
     data,
@@ -31,6 +32,7 @@ from app.config import Settings, get_settings
 from app.database import build_engine, build_session_factory, run_migrations
 from app.errors import register_error_handlers
 from app.middleware import install_security
+from app.services import agent_service
 from app.services.apply_service import clear_temp
 from app.services.browser_assistant import BrowserAssistant
 from app.services.job_search_service import make_client_factory
@@ -63,6 +65,8 @@ def create_app(
         with app.state.session_factory() as db:
             if recover(db, settings):
                 logger.info("prep_runs_recovered")
+            if agent_service.recover(db):
+                logger.info("agent_runs_recovered")
         logger.info(
             "startup env=%s ollama=%s model=%s",
             settings.app_env,
@@ -71,7 +75,9 @@ def create_app(
         )
         yield
         app.state.prep_runner.request_stop()
+        app.state.agent_runner.request_stop()
         app.state.prep_runner.wait(timeout=5)
+        app.state.agent_runner.wait(timeout=5)
         app.state.browser_assistant.shutdown()
         app.state.engine.dispose()
 
@@ -91,6 +97,13 @@ def create_app(
     app.state.job_sources = build_sources(settings)
     app.state.job_client_factory = make_client_factory(settings, job_transport)
     app.state.prep_runner = PrepRunner(app.state.session_factory, app.state.llm_service, settings)
+    app.state.agent_runner = agent_service.AgentRunner(
+        app.state.session_factory,
+        app.state.llm_service,
+        settings,
+        app.state.job_sources,
+        app.state.job_client_factory,
+    )
     app.state.browser_assistant = BrowserAssistant(settings)
 
     app.add_middleware(
@@ -113,6 +126,7 @@ def create_app(
     app.include_router(applications.router)
     app.include_router(data.router)
     app.include_router(prep_runs.router)
+    app.include_router(agent.router)
     return app
 
 

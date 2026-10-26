@@ -10,7 +10,7 @@ from app.api.deps import get_app_settings
 from app.config import Settings
 from app.database import get_db
 from app.schemas.data import DataSummary, DeleteRequest, DeleteResult
-from app.services import data_service, prep_service
+from app.services import agent_service, data_service, prep_service
 
 router = APIRouter(prefix="/api/data", tags=["your data"])
 
@@ -43,6 +43,8 @@ def delete_data(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_app_settings),
 ) -> DeleteResult:
-    # Not while applications are being prepared: the run would keep writing to what's being deleted.
+    # Not while applications are being prepared or the agent works: they would keep writing to what's
+    # being deleted.
+    agent_service.ensure_idle(request.app.state.agent_runner)
     with prep_service.no_run_in_progress(db, request.app.state.prep_runner):
         return data_service.delete_data(db, settings, payload.scope, payload.confirm)

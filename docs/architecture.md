@@ -76,17 +76,15 @@ Current tables:
 | `job_search_runs` | One row per source per search: status, message, queries, counts |
 | `job_source_requests` | Every request made to a source, used for rate limits (minimum interval per query, daily cap per source) |
 | `job_matches` | The latest match result per job (score, components, skill evidence, checks, reasons) and a fingerprint of its inputs, so stale scores are recomputed automatically |
-
 | `resume_versions` | One row per tailored resume: target job, version number, profile snapshot, proposed changes with accept/reject decisions and checker results, omissions, status (draft / approved), generated DOCX reference |
 | `applications` | One row per job you're pursuing: the job (unique, may be empty for jobs found elsewhere), copied title / company / location / link, a key that stops manual duplicates, status (checked against the ten stages), applied / deadline / follow-up dates, interview time, notes, linked tailored resume and cover letter |
 | `application_events` | The history of each application: created, status moves (from → to), and date / note / link changes |
+| `prep_runs`, `prep_items` | Background preparation runs: the settings used and each job's progress (Phase 9) |
+| `agent_runs`, `agent_steps` | AI agent requests: the goal, status and answer, and every step (notes, tool calls with arguments, results and links) (Phase 10) |
 | `cover_letters` | One row per cover letter: target job, optional tailored resume it was based on, version number, greeting / body / closing / signature, the generated body (to show whether you edited it), sentences taken out and why, the evidence it is checked against (resume text, listing text, skills, allowed names, education level), status (draft / approved), generated DOCX reference |
 
 `jobs.requirements` holds what the listing asks for (read with rules, optionally with the local model), with a
 hash of the description it was read from.
-
-Cover letters and applications are added in later phases alongside the features that use
-them.
 
 ## Resume pipeline (Phase 2)
 
@@ -235,6 +233,21 @@ POST /api/applications/{id}/fill ──► apply_service: readiness check, profi
 
 `applications` gained `resume_choice` (`original` / `tailored`) and `prep_run_id`; `readiness` is computed from the
 choice and the approval of the linked documents. See [apply_assistant.md](apply_assistant.md).
+
+## AI agent (Phase 10)
+
+```
+POST /api/agent/runs {goal} ──► agent_runs row ──► AgentRunner thread (one at a time)
+   loop (≤ 12 turns): llm_service.chat_with_tools(messages, agent_tools.specs())
+      tool calls ──► check: known tool · valid arguments (Pydantic) · limits · repeat
+                 ──► run the tool (existing services) ──► agent_steps row ──► result back to the model
+      no tool calls ──► the answer; run completed
+   Stop ──► AgentStopped before the next model or tool call; what was made is kept
+```
+
+The tools wrap existing services (`match_service`, `resume_version_service`, `cover_letter_service`,
+`application_service`, `job_search_service`), so the claim checks and limits are the same as in the app. See
+[agent.md](agent.md).
 
 ## Frontend
 

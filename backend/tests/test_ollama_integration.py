@@ -33,3 +33,29 @@ def test_real_ollama_status_and_structured_prompt():
         system="Answer geography questions.", user="What is the capital of France?", schema=Answer
     )
     assert "paris" in result.capital.lower()
+
+
+def test_real_ollama_can_call_a_tool():
+    """The AI agent needs a model with tool calling (for example qwen2.5:7b or llama3.1:8b)."""
+    llm = LLMService.from_settings(Settings())
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "find_jobs",
+                "description": "List saved jobs, best match first.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"min_score": {"type": "integer", "description": "Lowest match score."}},
+                },
+            },
+        }
+    ]
+    reply = llm.chat_with_tools(
+        [
+            {"role": "system", "content": "Use the tools to answer."},
+            {"role": "user", "content": "List my saved jobs that score at least 70."},
+        ],
+        tools,
+    )
+    assert [c.name for c in reply.tool_calls] == ["find_jobs"], reply.content

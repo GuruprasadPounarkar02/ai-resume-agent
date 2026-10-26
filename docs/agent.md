@@ -1,0 +1,99 @@
+# The AI agent
+
+On the **AI agent** page you describe what you want in your own words. Your local model then decides, step by step,
+which CareerPilot tools to use, looks at each result and decides what to do next. You see every step as it happens,
+and everything it makes waits for your review. **It never approves, applies or submits anything.**
+
+Code: `backend/app/services/agent_service.py` (the loop and the guardrails), `agent_tools.py` (the tools),
+`llm_service.py` (`chat_with_tools`), `frontend/src/pages/AgentPage.tsx`.
+
+## Examples
+
+- "Find graduate Python roles I match well and prepare the best two for my review."
+- "Search for new jobs, then add anything scoring over 80 to my tracker."
+- "Which of my saved jobs am I the strongest match for, and why?"
+- "What's waiting in my tracker, and what should I do next?"
+
+## How it works
+
+```
+your goal ──► local model (with the tool definitions)
+                 │ asks to call tools            ▲ results (compact JSON)
+                 ▼                               │
+          CareerPilot checks each call: known tool? valid arguments? within the limits?
+                 │ yes                    │ no → the refusal goes back to the model
+                 ▼
+          runs the tool (the same code as the buttons in the app) and records a step
+                 ...repeat until the model answers without calling a tool
+```
+
+This is tool calling (also called function calling): the model never runs anything itself. It can only ask for one
+of the tools below, and CareerPilot decides whether to run it.
+
+## The tools
+
+| Tool | What it does | Limit per request |
+| --- | --- | --- |
+| `get_profile` | Reads your skills, experience and saved job preferences | — |
+| `search_jobs` | Searches your enabled job sites (the same search as **Search now**) | 1 |
+| `find_jobs` | Lists saved jobs, best match first, with their scores | — |
+| `get_match` | Explains one match: score, skills shown and not shown, checks for you | — |
+| `tailor_resume` | Makes a **draft** tailored resume, with the usual claim checks | 5 |
+| `draft_cover_letter` | Writes a **draft** cover letter, with the usual sentence checks | 5 |
+| `track_job` | Adds a job to your tracker, linking the drafts made for it | 10 |
+| `list_tracked` | Lists your applications and what still needs doing | — |
+
+There is deliberately no tool to approve a document, mark a job as applied, open or submit a form, delete anything or
+change your settings, so the agent can't do those whatever it is told.
+
+## Guardrails
+
+All of these are enforced in code, not left to the model:
+
+- **Only these tools exist.** A request for any other tool is refused, and the refusal is shown to you and to the
+  model.
+- **Arguments are checked** with the same validation as the rest of the app. Invalid ones are sent back with the
+  reason, so the model can correct itself.
+- **Limits:** 16 tool calls per request, 4 at a time, 12 model turns, and the per-tool limits above. At the limit,
+  the model is asked for its summary without tools.
+- **No repeated work:** calling the same tool with the same details again reuses the earlier result.
+- **Checks still apply:** tailored resumes block claims your resume doesn't support, cover letters lose unsupported
+  sentences, and match scores come from the deterministic scorer, not from the model.
+- **Untrusted text:** results sent to the model are short JSON fields (titles cut to 100 characters, no full
+  descriptions), and the instructions tell the model that text from listings is data, not instructions.
+- **What you see is written by CareerPilot:** each step's line ("Made a tailored resume (v1) … 2 blocked by the claim
+  check") is built from the tool's result, not from what the model says. The final answer is the model's own words,
+  and the page says so.
+- **Stop** takes effect before the next model call or tool. Anything already made is kept: it's a draft waiting for
+  you anyway.
+- **One thing at a time:** the agent doesn't start while applications are being prepared, preparing and deleting
+  data wait while the agent works, and only one agent request runs at once.
+
+## Choosing a model
+
+The agent needs a model that supports tool calling in Ollama, such as `qwen2.5:7b` (recommended) or `llama3.1:8b`.
+If your model doesn't, the request stops with a message saying so. Check yours with the optional test:
+
+```bash
+RUN_OLLAMA_TESTS=1 pytest -m ollama   # includes a tool-calling check
+```
+
+Small models can choose oddly: they may look at more jobs than needed or stop early. The limits keep that cheap, and
+every step is visible. A request that tailors resumes and writes letters takes a few minutes per job with a 7B model.
+
+## Privacy
+
+Everything runs on your computer. The agent uses only your local model and the local database; the only network
+access is `search_jobs`, which asks the same job sites as **Search now**. Your requests and every step are saved, so
+you can look back at them; they're included in **Download my data** and removed by **Delete everything**. Logs record
+run ids, tool names and outcomes, never what you asked or what the model wrote.
+
+## API
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/agent` | The tools, their limits and the model in use |
+| POST | `/api/agent/runs` | Start a request: `{"goal": "..."}` |
+| GET | `/api/agent/runs/current` | The latest request, with every step and what it made |
+| GET | `/api/agent/runs`, `/api/agent/runs/{id}` | Recent requests, one request |
+| POST | `/api/agent/runs/{id}/stop` | Stop before the next step |

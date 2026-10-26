@@ -22,6 +22,7 @@ from app import __version__
 from app.config import Settings
 from app.errors import AppError
 from app.models import (
+    AgentRun,
     Application,
     ApplicationEvent,
     AppSetting,
@@ -196,6 +197,20 @@ def export(db: Session, settings: Settings) -> dict[str, Any]:
             }
             for c in db.scalars(select(CoverLetter).order_by(CoverLetter.id))
         ],
+        "agent_runs": [
+            {
+                "id": r.id,
+                "goal": r.goal,
+                "status": r.status,
+                "answer": r.answer,
+                "created_at": _iso(r.created_at),
+                "steps": [
+                    {"kind": s.kind, "tool": s.tool, "status": s.status, "summary": s.summary}
+                    for s in r.steps
+                ],
+            }
+            for r in db.scalars(select(AgentRun).order_by(AgentRun.id))
+        ],
         # Only the jobs you've acted on; the full job list can be searched again.
         "jobs": [
             {
@@ -274,6 +289,7 @@ def delete_data(db: Session, settings: Settings, scope: DeleteScope, confirm: st
         run("tailored_resumes", delete(ResumeVersion))
         files = _clear_folder(generated)
     elif scope == "everything":
+        run("agent_runs", delete(AgentRun))
         run("prep_runs", delete(PrepRun))
         run("application_events", delete(ApplicationEvent))
         run("applications", delete(Application))

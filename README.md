@@ -5,9 +5,10 @@ graduate and junior roles, explains how well you match each one, and drafts trut
 for you to review. All AI runs on your own computer through [Ollama](https://ollama.com) — no OpenAI, Anthropic or other
 paid AI API is used.
 
-> **Status: all nine phases are complete.** Resume reading with evidence checks, job discovery from six real
+> **Status: all ten phases are complete.** Resume reading with evidence checks, job discovery from six real
 > sources, explainable match scores, claim-checked tailored resumes and cover letters, the application tracker,
-> the dashboard, data export and deletion, and the apply queue with its browser assistant all run and are tested.
+> the dashboard, data export and deletion, the apply queue with its browser assistant, and an AI agent that plans
+> its own steps with local tool calling all run and are tested.
 > How each acceptance criterion was checked is in [docs/acceptance.md](docs/acceptance.md).
 
 ## The problem
@@ -115,6 +116,12 @@ the repetitive parts while keeping you in control: it never invents experience, 
   for you, and stops. It never submits, never ticks boxes, and never answers right-to-work, visa, salary or
   equal-opportunities questions. You check the form, press Submit on the site, then confirm in CareerPilot. Works best
   on Greenhouse and Lever forms.
+- **AI agent** — describe what you want ("find graduate Python roles I match well and prepare the best two") and your
+  local model plans the steps itself: it chooses among eight CareerPilot tools (read your profile, search, list jobs,
+  explain a match, tailor a resume, draft a letter, add to the tracker, check the tracker), looks at each result and
+  decides what to do next. CareerPilot checks every tool call (known tool, valid arguments, per-request limits), shows
+  each step as it happens, and keeps every draft for your review. There is no tool to approve, apply, submit or
+  delete. Needs a model with tool calling, such as `qwen2.5:7b`. Details: [docs/agent.md](docs/agent.md).
 - **Settings** — choose target countries, role levels (graduate, fresher, junior, entry-level, internship), job titles,
   work modes, keywords, a minimum match score and the match score weights; turn job sources on or off, see whether
   their keys are set and how many requests were used today, and add the companies whose Greenhouse or Lever careers
@@ -136,14 +143,15 @@ the repetitive parts while keeping you in control: it never invents experience, 
 - **Clear states everywhere** — every page has a loading state, an error with a retry, and an empty state; a banner
   appears if the backend stops; editors warn before you leave with unsaved changes; each page has its own tab title;
   and the menu collapses on phones.
-- **Tests** — around 300 backend and 100 frontend tests, none of which need a real model or internet access, plus
+- **Tests** — about 380 backend and 110 frontend tests, none of which need a real model or internet access, plus
   optional checks against your real Ollama and the real job sites. `bash scripts/check.sh` runs everything.
 
 ## Architecture
 
 ```
  Browser ── React + TypeScript (Vite dev server, 127.0.0.1:5173)
-   pages: Dashboard · Resume profile · Jobs · Applications · Tailored resumes · Cover letters · Settings
+   pages: Dashboard · Resume profile · Jobs · Applications · Apply queue · AI agent · Tailored resumes ·
+          Cover letters · Settings
         │  /api/*  (proxied by Vite in development)
         ▼
  FastAPI backend (127.0.0.1:8000)
@@ -158,6 +166,7 @@ the repetitive parts while keeping you in control: it never invents experience, 
                    cover_letter_service + letter_checker → resume_docx
      tracking      application_service · dashboard_service · data_service (export, delete)
      applying      prep_service (background runs) · apply_service + form_filler + browser_assistant
+     agent         agent_service (tool-calling loop, limits, stop) · agent_tools (8 checked tools)
      llm_service   the only code that talks to the model: timeouts, JSON schema, validation
    models/ + alembic/  ──►  SQLite database          backend/data/careerpilot.db
                        ──►  uploaded resumes        backend/data/uploads/   (random names, owner-only)
@@ -329,6 +338,9 @@ reading prose than general models of the same size. Every extracted item is chec
 way. Check <https://ollama.com/library> for current models and sizes. CareerPilot never downloads
 a model by itself.
 
+The **AI agent** also needs tool calling. `qwen2.5:7b` (recommended) and `llama3.1:8b` support it; `llama3.2:3b`
+does too but plans less reliably. Everything else in CareerPilot works with any of the models above.
+
 ## Environment variables
 
 Set in `backend/.env` (copy from `backend/.env.example`). All are optional except `OLLAMA_MODEL`, which AI features
@@ -450,6 +462,8 @@ resume or profile. Everything else at runtime stays on `localhost`. Installing d
   before submitting.
 - Preparing applications runs on your computer with your local model: with a 7B model it takes a few minutes per
   job, and the computer, backend and Ollama need to stay on.
+- The AI agent needs a model with tool calling. Small models can plan oddly (looking at more jobs than needed, or
+  stopping early); the limits keep that cheap and every step is shown.
 - Files in `backend/data` aren't encrypted by CareerPilot. Use your operating system's disk encryption (FileVault,
   BitLocker) to protect them at rest.
 - The export doesn't include the uploaded resume files or generated DOCX files (they're in the data folder), and there
@@ -488,6 +502,7 @@ resume or profile. Everything else at runtime stays on `localhost`. Installing d
 | 7 | Application tracker and dashboard statistics | **Done** |
 | 8 | Consistency, loading and error states, privacy protections, data export and deletion, more tests, docs, clean-install check | **Done** |
 | 9 | Apply queue: background preparation with stop and continue, original or tailored resume, Open-and-fill browser assistant | **Done** |
+| 10 | AI agent: the local model plans its own steps with tool calling, with checked tools, limits, stop and a visible step log | **Done** |
 
 ## Future improvements
 
