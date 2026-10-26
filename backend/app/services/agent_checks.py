@@ -72,15 +72,52 @@ _PREPARE = re.compile(
 _PERMISSION = re.compile(
     r"\b(would you like|do you want|shall i|should i|want me to|let me know if you(?:'d| would) like)\b"
 )
+# "No need to create a tailored resume or cover letter": an ask preceded by one of these, in the
+# same sentence and close by, is not an ask.
+_DONT = re.compile(
+    r"\b(no need (?:to|for)|don't|do not|dont|without|skip|not|never|no)\b"
+    r"(?:(?![.!?\n,;]|\bbut\b|\bjust\b|\binstead\b).){0,45}$"
+)
+
+_NUMBER_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+}  # fmt: skip
+_NUM = r"(\d{1,2}|" + "|".join(_NUMBER_WORDS) + r")"
+_COUNTED = re.compile(
+    rf"\b{_NUM}\s+(?:[\w-]+\s+){{0,3}}?(jobs?|roles?|positions?|openings?|applications?|matches|vacancies)\b"
+    rf"|\b(?:best|top|first)\s+{_NUM}\b"
+)
+_ALL = re.compile(r"\b(all|every|each)\b")
+_PLURAL = re.compile(r"\b(them|these|those|jobs|roles|positions|openings|matches|vacancies)\b")
 
 
 def requested(goal: str) -> set[str]:
-    """The changing tools the request asks for."""
+    """The changing tools the request asks for (asks that are negated don't count)."""
     text = goal.lower()
-    wanted = {name for name, pattern in _ASKS.items() if pattern.search(text)}
-    if _PREPARE.search(text):
+    wanted = {name for name, pattern in _ASKS.items() if _asked(pattern, text)}
+    if _asked(_PREPARE, text):
         wanted |= set(ACTIONS)
     return wanted
+
+
+def _asked(pattern: re.Pattern[str], text: str) -> bool:
+    return any(not _DONT.search(text[: m.start()]) for m in pattern.finditer(text))
+
+
+def wanted_count(goal: str, *, plural_means_all: bool) -> int | None:
+    """How many the request asks for: a number ("shortlist 10 AI jobs", "the best two"), None for
+    all of the jobs found ("every job over 80"; for tracking, plural words count too), else 1."""
+    text = goal.lower()
+    m = _COUNTED.search(text)
+    if m:
+        word = next(g for g in m.groups() if g and (g.isdigit() or g in _NUMBER_WORDS))
+        number = int(word) if word.isdigit() else _NUMBER_WORDS[word]
+        if 0 < number <= 20:
+            return number
+    if _ALL.search(text) or (plural_means_all and _PLURAL.search(text)):
+        return None
+    return 1
 
 
 def claimed(answer: str) -> set[str]:
@@ -97,8 +134,14 @@ def asks_permission(answer: str) -> bool:
     return bool(_PERMISSION.search(answer.lower()))
 
 
-def nudge(missing: set[str], false_claims: set[str], asked: bool) -> str:
-    """What to tell the model when its answer doesn't match the request or what it did."""
+def nudge(
+    missing: set[str], false_claims: set[str], asked: bool, plan: dict[str, list[int]] | None = None
+) -> str:
+    """What to tell the model when its answer doesn't match the request or what it did.
+
+    ``plan`` gives, per tool, the job ids still to do. Small models follow a concrete call ("call
+    track_job with {"job_ids": [55, 64]}") far better than "call track_job for the jobs that fit"."""
+    plan = plan or {}
     parts: list[str] = []
     for name in sorted(false_claims):
         parts.append(
@@ -106,11 +149,18 @@ def nudge(missing: set[str], false_claims: set[str], asked: bool) -> str:
         )
     todo = sorted(missing | false_claims)
     if todo:
-        tools = ", ".join(todo)
-        parts.append(
-            f"The user asked for this, so do it now: call {tools} for the jobs that fit, using the job_id "
-            "values from the earlier results. Don't ask for permission; the user already asked."
-        )
+        parts.append("The user asked for this, so do it now by calling the tool. Don't ask for permission.")
+        for name in todo:
+            ids = plan.get(name)
+            if not ids:
+                parts.append(f"Call find_jobs to get job_id values, then call {name}.")
+            elif name == "track_job":
+                listed = ", ".join(str(i) for i in ids)
+                parts.append(f'Call track_job now with {{"job_ids": [{listed}]}}.')
+            else:
+                calls = " and ".join(f'{name} with {{"job_id": {i}}}' for i in ids)
+                parts.append(f"Call {calls}.")
+        parts.append("Writing that you called a tool does nothing: you must make the tool call itself.")
     elif asked:
         parts.append(
             "Don't ask for permission: the user already told you what to do. Continue with the tools."
@@ -119,6 +169,17 @@ def nudge(missing: set[str], false_claims: set[str], asked: bool) -> str:
         "Only give your final summary once the work is actually done, and describe only what the tools did."
     )
     return " ".join(parts)
+
+
+def shortfall(name: str, done: int, wanted: int) -> str:
+    """The note added when the agent did fewer than the request asked for."""
+    if name == "track_job":
+        return (
+            f"CareerPilot check: the agent added {done} of the {wanted} jobs you asked for to your tracker. "
+            'To add the rest, use "Add these jobs to your tracker" under "Looked through your jobs".'
+        )
+    what = "tailored resumes" if name == "tailor_resume" else "cover letters"
+    return f"CareerPilot check: the agent made {done} of the {wanted} {what} you asked for."
 
 
 def correction(false_claims: set[str]) -> str:

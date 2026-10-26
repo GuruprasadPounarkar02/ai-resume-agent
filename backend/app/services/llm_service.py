@@ -144,6 +144,25 @@ _TOOL_TAG = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.S)
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.S)
 
 
+def _json_values(text: str) -> list[Any] | None:
+    """Every JSON value in ``text``, which may hold several one after another (one call per line,
+    as models write several calls), flattening lists. None if anything else is in the text."""
+    decoder = json.JSONDecoder()
+    values: list[Any] = []
+    pos, end = 0, len(text)
+    while True:
+        while pos < end and text[pos] in " \t\r\n,":
+            pos += 1
+        if pos >= end:
+            break
+        try:
+            value, pos = decoder.raw_decode(text, pos)
+        except ValueError:
+            return None
+        values.extend(value if isinstance(value, list) else [value])
+    return values or None
+
+
 def _tool_calls_from_text(content: str, known: set[str]) -> list[ToolCall]:
     """Tool calls some models write as text instead of using Ollama's tool-calling field.
 
@@ -157,11 +176,10 @@ def _tool_calls_from_text(content: str, known: set[str]) -> list[ToolCall]:
     chunks = _TOOL_TAG.findall(text) or _FENCE.findall(text) or [text]
     calls: list[ToolCall] = []
     for chunk in chunks:
-        try:
-            parsed = json.loads(chunk)
-        except ValueError:
+        items = _json_values(chunk)
+        if items is None:
             return []
-        for item in parsed if isinstance(parsed, list) else [parsed]:
+        for item in items:
             if not isinstance(item, dict):
                 return []
             fn = item.get("function") if isinstance(item.get("function"), dict) else item

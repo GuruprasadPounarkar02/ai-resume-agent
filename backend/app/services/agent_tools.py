@@ -15,12 +15,14 @@ company names come from listings and are treated as data.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.orm import Session
 
 from app.config import Settings
@@ -40,6 +42,7 @@ from app.services import (
 from app.services.job_search_service import ClientFactory
 from app.services.job_sources import JobSource
 from app.services.preferences import load_job_preferences
+from app.utils.timeutil import utcnow
 
 
 def _short(text: str | None, limit: int = 120) -> str:
@@ -62,6 +65,14 @@ class ToolContext:
     # What this run made, by job id, so a letter can use the resume made for the same job.
     versions: dict[int, int] = field(default_factory=dict)
     letters: dict[int, int] = field(default_factory=dict)
+    # The user's request (with the earlier one, for a reply). Places the model names are only used
+    # when the request mentions them: small models often invent "United States" for a UK user.
+    goal: str = ""
+    # Job ids from the latest find_jobs, best first, and the ones in the tracker after this run's
+    # track_job calls: the answer checks use them to tell the model exactly what is left to do.
+    listed: list[int] = field(default_factory=list)
+    tracked: set[int] = field(default_factory=set)
+    looked: bool = False  # find_jobs ran (or the earlier request's jobs were carried over)
 
 
 @dataclass
@@ -190,30 +201,60 @@ def _countries(values: list[str]) -> list[str] | None:
     return out or None
 
 
+def _asked_places(ctx: ToolContext, values: list[str]) -> tuple[list[str], list[str]]:
+    """Split the places the model gave into those the user's request mentions and the rest.
+
+    Small models often fill in a country nobody asked for ("United States" for a UK user), which
+    sends a search to the wrong place. A place counts as asked for when the request names it, its
+    country, or a city or short name for that country ("jobs in London" allows United Kingdom)."""
+    values = [v for v in values if v.strip()]
+    if not ctx.goal:
+        return values, []
+    text = " " + re.sub(r"[^\w]+", " ", ctx.goal.casefold()) + " "
+    kept: list[str] = []
+    dropped: list[str] = []
+    for value in values:
+        key = re.sub(r"[^\w]+", " ", value.casefold()).strip()
+        country = (_countries([value]) or [""])[0]
+        names = {key, re.sub(r"[^\w]+", " ", country.casefold()).strip()}
+        names |= {re.sub(r"[^\w]+", " ", a).strip() for a, c in _COUNTRY_ALIASES.items() if c == country}
+        (kept if any(n and f" {n} " in text for n in names) else dropped).append(value)
+    return kept, dropped
+
+
 def search_jobs(ctx: ToolContext, args: SearchArgs) -> ToolResult:
     # An empty list means "use my saved ones", not "search for nothing".
     roles = [_short(r, 80) for r in (args.roles or []) if r.strip()]
+    places, ignored = _asked_places(ctx, args.countries or [])
     request = JobSearchRequest(
         roles=roles or None,
-        countries=_countries(args.countries or []),
+        countries=_countries(places),
     )
     result = job_search_service.run_search(
         ctx.db, ctx.sources, ctx.client_factory, load_job_preferences(ctx.db), request
     )
     match_service.ensure_scores(ctx.db)
     ran = [s for s in result.sources if s.status != "disabled"]
-    return ToolResult(
-        data={
-            "new_jobs": result.total_new,
-            "jobs_kept": result.total_kept,
-            "roles": result.roles,
-            "countries": result.countries,
-            "sources": [{"source": s.source_name, "status": s.status, "new": s.new_count} for s in ran],
-        },
-        summary=f"Searched {len(ran)} job site{'s' if len(ran) != 1 else ''}: "
+    data: dict[str, Any] = {
+        "new_jobs": result.total_new,
+        "jobs_kept": result.total_kept,
+        "roles": result.roles,
+        "countries": result.countries,
+        "sources": [{"source": s.source_name, "status": s.status, "new": s.new_count} for s in ran],
+        "next": "Call find_jobs to list the saved jobs, including the ones found earlier.",
+    }
+    summary = (
+        f"Searched {len(ran)} job site{'s' if len(ran) != 1 else ''}: "
         f"{result.total_new} new job{'s' if result.total_new != 1 else ''}, "
-        f"{result.total_kept} matching your roles.",
+        f"{result.total_kept} matching your roles."
     )
+    if ignored:
+        data["ignored"] = f"countries {', '.join(ignored)}: the user didn't ask for them"
+        summary += (
+            f" Used your saved countries instead of {_short(', '.join(ignored), 60)}, "
+            "which you didn't ask for."
+        )
+    return ToolResult(data=data, summary=summary)
 
 
 class FindArgs(_Args):
@@ -224,18 +265,57 @@ class FindArgs(_Args):
     levels: list[ExperienceLevel] = Field(
         default_factory=list, max_length=7, description="Experience levels."
     )
+    roles: list[str] = Field(
+        default_factory=list,
+        max_length=10,
+        description="Only jobs whose title contains one of these words, "
+        'for example ["AI", "machine learning"].',
+    )
+    countries: list[str] = Field(
+        default_factory=list, max_length=10, description="Only jobs in these countries."
+    )
+    posted_within_days: int | None = Field(
+        default=None, ge=1, le=90, description="Only jobs posted in the last this many days."
+    )
     include_tracked: bool = Field(default=False, description="Also list jobs already in the tracker.")
     limit: int = Field(default=8, ge=1, le=20)
 
 
+def _title_words(values: list[str]) -> list[str]:
+    words = [_short(re.sub(r"[%_]", " ", v), 60).strip() for v in values]
+    return list(dict.fromkeys(w for w in words if w))
+
+
 def find_jobs(ctx: ToolContext, args: FindArgs) -> ToolResult:
+    words = _title_words(args.roles)
+    places, ignored = _asked_places(ctx, args.countries)
     filters = JobFilters(
-        q=args.query.strip(), levels=list(args.levels), sort="match", min_score=args.min_score
+        q=args.query.strip(),
+        levels=list(args.levels),
+        sort="match",
+        min_score=args.min_score,
+        countries=_countries(places) or [],
+        title_any=words,
+        posted_after=utcnow() - timedelta(days=args.posted_within_days) if args.posted_within_days else None,
     )
+    fetch = args.limit if args.include_tracked else args.limit * 3
     out = job_search_service.list_jobs(
-        ctx.db, ctx.sources, filters, args.limit if args.include_tracked else args.limit * 3, 0
+        ctx.db, ctx.sources, filters, min(100, fetch * 2) if words else fetch, 0
     )
-    rows = [j for j in out.items if args.include_tracked or j.application is None][: args.limit]
+    # The database matches the words anywhere in the title; keep whole words only, so "AI" doesn't
+    # match "Maintenance".
+    whole = [re.compile(rf"(?<!\w){re.escape(w)}(?!\w)", re.I) for w in words]
+    rows = [
+        j
+        for j in out.items
+        if (args.include_tracked or j.application is None)
+        and (not whole or any(p.search(j.title) for p in whole))
+    ][: args.limit]
+    ctx.looked = True
+    if not ctx.tracked:
+        # The jobs the agent is choosing from. Once it starts tracking them, a later listing (which
+        # leaves tracked jobs out) doesn't replace them, so "track all of them" has a fixed end.
+        ctx.listed = [j.id for j in rows]
     jobs = [
         {
             "job_id": j.id,
@@ -256,14 +336,21 @@ def find_jobs(ctx: ToolContext, args: FindArgs) -> ToolResult:
         summary += f" at {_short(best.company, 40)}{score}." if best.company else f"{score}."
     else:
         summary = "No saved jobs match that."
+    data: dict[str, Any] = {
+        "jobs": jobs,
+        "total_matching": out.total,
+        "scored": out.has_profile,
+        "next": "Listing jobs changes nothing. To act on a job, call get_match, tailor_resume, "
+        "draft_cover_letter or track_job with its job_id. To add several jobs to the tracker, call "
+        'track_job once with all their ids, for example {"job_ids": ['
+        + ", ".join(str(j.id) for j in rows[:3])
+        + "]}.",
+    }
+    if ignored:
+        data["ignored"] = f"countries {', '.join(ignored)}: the user didn't ask for them"
+        summary += f" Didn't limit it to {_short(', '.join(ignored), 60)}, which you didn't ask for."
     return ToolResult(
-        data={
-            "jobs": jobs,
-            "total_matching": out.total,
-            "scored": out.has_profile,
-            "next": "To act on a job, call get_match, tailor_resume, draft_cover_letter or track_job "
-            "with its job_id. Listing jobs changes nothing.",
-        },
+        data=data,
         summary=summary,
         links=[{"kind": "job", "id": j.id, "label": _short(j.title, 60)} for j in rows],
     )
@@ -349,19 +436,30 @@ def draft_cover_letter(ctx: ToolContext, args: JobArgs) -> ToolResult:
         ctx.db, ctx.llm, ctx.settings, job, use_ai=True, resume_version_id=ctx.versions.get(job.id)
     )
     ctx.letters[job.id] = detail.id
-    return ToolResult(
-        data={
-            "letter_id": detail.id,
-            "job_id": job.id,
-            "version": detail.version,
-            "word_count": detail.word_count,
-            "unsupported_sentences_removed": len(detail.removed),
-            "status": "draft: the user must review and approve it",
-        },
-        summary=f"Drafted a cover letter (v{detail.version}) for {_job_label(job)}: "
+    data: dict[str, Any] = {
+        "letter_id": detail.id,
+        "job_id": job.id,
+        "version": detail.version,
+        "word_count": detail.word_count,
+        "unsupported_sentences_removed": len(detail.removed),
+        "status": "draft: the user must review and approve it",
+    }
+    summary = (
+        f"Drafted a cover letter (v{detail.version}) for {_job_label(job)}: "
         f"{detail.word_count} words, "
         f"{len(detail.removed)} unsupported sentence{'s' if len(detail.removed) != 1 else ''} removed. "
-        "Waiting for your review.",
+        "Waiting for your review."
+    )
+    if detail.word_count == 0:
+        # The model gave no usable text: say so rather than present an empty letter as done.
+        data["problem"] = "The letter is empty: the model gave no usable text. Tell the user."
+        summary = (
+            f"Started a cover letter (v{detail.version}) for {_job_label(job)}, but your model gave no "
+            "usable text, so it's empty. Open it to try again or write it yourself."
+        )
+    return ToolResult(
+        data=data,
+        summary=summary,
         links=[
             {
                 "kind": "letter",
@@ -372,19 +470,49 @@ def draft_cover_letter(ctx: ToolContext, args: JobArgs) -> ToolResult:
     )
 
 
-def track_job(ctx: ToolContext, args: JobArgs) -> ToolResult:
-    job = _job(ctx, args.job_id)
+TRACK_LIMIT = 10
+
+
+class TrackArgs(_Args):
+    job_id: int | None = Field(default=None, description="One job_id exactly as find_jobs returned it.")
+    job_ids: list[int] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Several job_ids from find_jobs, to add them all in one call.",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _tidy(cls, data: Any) -> Any:
+        # Small models write lists in odd places: "55, 64" as text, or a list under job_id.
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        for key in ("job_id", "job_ids"):
+            if isinstance(data.get(key), str) and "," in data[key]:
+                data[key] = [p.strip() for p in data[key].split(",") if p.strip()]
+        if isinstance(data.get("job_id"), list):
+            data["job_ids"] = [*data.pop("job_id"), *(data.get("job_ids") or [])]
+        if data.get("job_ids") is not None and not isinstance(data["job_ids"], list):
+            data["job_ids"] = [data["job_ids"]]
+        return data
+
+    @model_validator(mode="after")
+    def _some(self) -> TrackArgs:
+        if self.job_id is None and not self.job_ids:
+            raise ValueError("give job_id, or job_ids for several jobs")
+        return self
+
+    def ids(self) -> list[int]:
+        return list(dict.fromkeys([*([self.job_id] if self.job_id is not None else []), *self.job_ids]))
+
+
+def _track_one(ctx: ToolContext, job: Job) -> tuple[Any, bool, list[str]]:
+    """Add one job to the tracker; returns the application, whether it was already there, and
+    which drafts made in this run were linked."""
     existing = application_service.existing_for_job(ctx.db, job)
     if existing is not None:
-        return ToolResult(
-            data={
-                "application_id": existing.id,
-                "already_tracked": True,
-                "status": STATUS_LABELS[existing.status],
-            },
-            summary=f"{_job_label(job)} is already in your tracker ({STATUS_LABELS[existing.status]}).",
-            links=[{"kind": "application", "id": existing.id, "label": _short(job.title, 60)}],
-        )
+        return existing, True, []
     version_id, letter_id = ctx.versions.get(job.id), ctx.letters.get(job.id)
     app = application_service.create(
         ctx.db,
@@ -409,18 +537,68 @@ def track_job(ctx: ToolContext, args: JobArgs) -> ToolResult:
     else:
         application_service.add_event(app, "details", "Added by the AI agent")
     ctx.db.commit()
-    linked = [w for w, i in (("tailored resume", version_id), ("cover letter", letter_id)) if i]
-    return ToolResult(
-        data={
-            "application_id": app.id,
-            "status": STATUS_LABELS[app.status],
-            "linked": linked,
-            "note": "Tracked only. The user reviews, applies and marks it as applied themselves.",
-        },
-        summary=f"Added {_job_label(job)} to your tracker"
-        + (f" with the {' and '.join(linked)}." if linked else "."),
-        links=[{"kind": "application", "id": app.id, "label": _short(job.title, 60)}],
-    )
+    return app, False, [w for w, i in (("tailored resume", version_id), ("cover letter", letter_id)) if i]
+
+
+def track_job(ctx: ToolContext, args: TrackArgs) -> ToolResult:
+    ids = args.ids()
+    room = max(0, TRACK_LIMIT - ctx.used["track_job"])
+    over = ids[room:]
+    added: list[dict[str, Any]] = []
+    already: list[dict[str, Any]] = []
+    problems: list[str] = []
+    links: list[dict[str, Any]] = []
+    for job_id in ids[:room]:
+        try:
+            job = _job(ctx, job_id)
+        except AppError as exc:
+            problems.append(exc.message)
+            continue
+        app, existed, linked = _track_one(ctx, job)
+        ctx.tracked |= {job_id, job.id}
+        row = {"job_id": job.id, "application_id": app.id, "job": _job_label(job)}
+        if existed:
+            already.append({**row, "status": STATUS_LABELS[app.status]})
+        else:
+            added.append({**row, "status": STATUS_LABELS[app.status], "linked": linked})
+        links.append({"kind": "application", "id": app.id, "label": _short(job.title, 60)})
+    if not added and not already:
+        raise AppError(" ".join(problems) or "No jobs to add.", code="job_not_found")
+    # The run's limit counts jobs, not calls (the agent adds 1 for this call itself).
+    ctx.used["track_job"] += max(0, len(added) + len(already) - 1)
+    data: dict[str, Any] = {
+        "added": added,
+        "already_tracked": already,
+        "note": "Tracked only. The user reviews, applies and marks it as applied themselves.",
+    }
+    if problems:
+        data["problems"] = problems
+    if over:
+        data["not_added"] = f"{len(over)} more: the limit is {TRACK_LIMIT} tracker entries per request."
+    if len(ids) == 1 and not problems:
+        row = (added or already)[0]
+        if already:
+            summary = f"{row['job']} is already in your tracker ({row['status']})."
+        else:
+            linked = row["linked"]
+            summary = f"Added {row['job']} to your tracker" + (
+                f" with the {' and '.join(linked)}." if linked else "."
+            )
+    else:
+        names = [r["job"] for r in added]
+        shown = ", ".join(_short(n, 70) for n in names[:3]) + (
+            f" and {len(names) - 3} more" if len(names) > 3 else ""
+        )
+        summary = f"Added {len(added)} job{'s' if len(added) != 1 else ''} to your tracker" + (
+            f": {shown}." if names else "."
+        )
+        if already:
+            summary += f" {len(already)} {'was' if len(already) == 1 else 'were'} already there."
+        if problems:
+            summary += f" {len(problems)} couldn't be added (unknown job id)."
+        if over:
+            summary += f" {len(over)} not added: the limit is {TRACK_LIMIT} per request."
+    return ToolResult(data=data, summary=summary, links=links)
 
 
 class TrackedArgs(_Args):
@@ -512,11 +690,12 @@ TOOLS: dict[str, Tool] = {
         Tool(
             "track_job",
             "Added to your tracker",
-            "Add a job to the user's application tracker, linking the drafts made for it in this request. "
-            "It does not apply: the user applies and marks it as applied themselves.",
-            JobArgs,
+            "Add jobs to the user's application tracker: one with job_id, or several at once with "
+            "job_ids. Drafts made for a job in this request are linked. It does not apply: the user "
+            "applies and marks it as applied themselves.",
+            TrackArgs,
             track_job,
-            limit=10,
+            limit=TRACK_LIMIT,
         ),
         Tool(
             "list_tracked",

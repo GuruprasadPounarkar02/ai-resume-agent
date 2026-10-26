@@ -90,6 +90,9 @@ How to work:
 - Call search_jobs at most once, and only if the user asks for new jobs or too few saved jobs fit.
 - Before tailoring a resume or drafting a letter for a job, check the match with get_match.
 - Prefer jobs with a higher match score; mention the score when you recommend one.
+- To add several jobs to the tracker, call track_job once with all their ids in job_ids.
+- Leave out countries unless the user names a place: their saved countries are used.
+- Writing that you did something does nothing. Only tool calls change anything, so make the call.
 
 What you cannot do: you cannot approve documents, apply, submit forms, mark anything as applied, \
 delete anything or change settings. Resumes and letters you make are drafts the user reviews. \
@@ -149,6 +152,62 @@ def _safe_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
         else:
             out[key] = _short(json.dumps(value, default=str), 200)
     return out
+
+
+def _listed_jobs(run: AgentRun) -> list[int]:
+    """The job ids the latest successful find_jobs of a run listed, best first."""
+    for st in reversed(run.steps):
+        if st.kind == "tool" and st.tool == "find_jobs" and st.status == "ok":
+            return [int(link["id"]) for link in st.links or [] if link.get("kind") == "job"]
+    return []
+
+
+def _todo(
+    ctx: ToolContext, wanted: set[str], false_claims: set[str], goal: str
+) -> tuple[set[str], dict[str, list[int]], dict[str, tuple[int, int]]]:
+    """What the request still needs, worked out from what the tools really did.
+
+    Returns the tools still needed, the job ids to use for each (so the agent can be told exactly
+    which call to make), and, per tool, (done, asked for) when fewer were done than asked for."""
+    missing: set[str] = set()
+    plan: dict[str, list[int]] = {}
+    short: dict[str, tuple[int, int]] = {}
+    made_for = {
+        "track_job": ctx.tracked,
+        "tailor_resume": set(ctx.versions),
+        "draft_cover_letter": set(ctx.letters),
+    }
+    for name in sorted(wanted | false_claims):
+        tool = TOOLS[name]
+        room = tool.limit - ctx.used[name] if tool.limit is not None else MAX_TOOL_CALLS
+        made = made_for[name]
+        if name == "track_job":
+            preferred: list[int] = []
+            count = agent_checks.wanted_count(goal, plural_means_all=True)
+        else:
+            # A letter goes with the resume made for the same job, and the other way round.
+            other = ctx.letters if name == "tailor_resume" else ctx.versions
+            preferred = list(other)
+            count = agent_checks.wanted_count(goal, plural_means_all=False)
+        pool = list(dict.fromkeys([*preferred, *ctx.listed, *made]))
+        need = len(pool) if count is None else min(count, len(pool))
+        if tool.limit is not None:
+            need = min(need, tool.limit)
+        if not pool:
+            # Nothing listed yet: the agent has to look first. If it looked and found nothing,
+            # there's nothing to do, so it isn't sent back.
+            if not ctx.looked and room > 0:
+                missing.add(name)
+            continue
+        left = [i for i in pool if i not in made][: max(0, min(need - len(made), room))]
+        if left:
+            missing.add(name)
+            plan[name] = left
+            if made:
+                short[name] = (len(made), need)
+        elif name in false_claims:
+            missing.add(name)
+    return missing, plan, short
 
 
 def _recap(run: AgentRun) -> str:
@@ -468,30 +527,44 @@ class AgentRunner:
                 {"role": "assistant", "content": _recap(previous)},
             ]
         messages.append({"role": "user", "content": run.goal})
+        ctx.goal = run.goal
         wanted = agent_checks.requested(run.goal)
-        if previous is not None and _AFFIRMATIVE.match(run.goal):
-            # "yes" to "Would you like me to tailor your resume?" asks for what was offered.
-            wanted |= agent_checks.requested(previous.answer) | agent_checks.requested(previous.goal)
+        count_goal = run.goal
+        if previous is not None:
+            ctx.goal += "\n" + previous.goal
+            # "Add these 10 jobs to my tracker": the jobs the earlier request listed.
+            ctx.listed = _listed_jobs(previous)
+            ctx.looked = bool(ctx.listed)
+            if _AFFIRMATIVE.match(run.goal):
+                # "yes" to "Would you like me to tailor your resume?" asks for what was offered.
+                wanted |= agent_checks.requested(previous.answer) | agent_checks.requested(previous.goal)
+                count_goal = previous.goal
         nudges = 0
-        specs = agent_tools.specs()
+        all_specs = agent_tools.specs()
+        specs = all_specs
         seen: dict[str, dict[str, Any]] = {}
         timeout = self._settings.ollama_timeout_seconds
         for _turn in range(MAX_TURNS):
             reply = llm.chat_with_tools(messages, specs, timeout=timeout)
+            specs = all_specs
             messages.append(reply.raw_message)
             if not reply.tool_calls:
                 done = {st.tool for st in run.steps if st.kind == "tool" and st.status in ("ok", "repeat")}
-                missing = {t for t in wanted - done if TOOLS[t].limit is None or ctx.used[t] < TOOLS[t].limit}
                 false_claims = agent_checks.claimed(reply.content) - done
+                missing, plan, short = _todo(ctx, wanted, false_claims, count_goal)
                 if (missing or false_claims) and nudges < MAX_NUDGES and run.tool_calls < MAX_TOOL_CALLS:
                     nudges += 1
-                    self._check(db, run, missing, false_claims)
+                    self._check(db, run, missing, false_claims, short)
                     asked = agent_checks.asks_permission(reply.content)
                     messages.append(
-                        {"role": "user", "content": agent_checks.nudge(missing, false_claims, asked)}
+                        {"role": "user", "content": agent_checks.nudge(missing, false_claims, asked, plan)}
                     )
+                    if plan and set(plan) >= missing | false_claims:
+                        # Offer only the tools still needed: small models pick far better from fewer.
+                        specs = [s for s in all_specs if s["function"]["name"] in plan]
                     continue
-                self._answer(db, run, reply.content, false_claims=false_claims)
+                notes = [agent_checks.shortfall(t, d, w) for t, (d, w) in sorted(short.items())]
+                self._answer(db, run, reply.content, false_claims=false_claims, notes=notes)
                 return
             if reply.content.strip():
                 self._step(db, run, kind="thought", summary=_short(reply.content, 1000))
@@ -600,10 +673,22 @@ class AgentRunner:
         run.steps.append(AgentStep(position=len(run.steps), **fields))
         db.commit()
 
-    def _check(self, db: Session, run: AgentRun, missing: set[str], false_claims: set[str]) -> None:
+    def _check(
+        self,
+        db: Session,
+        run: AgentRun,
+        missing: set[str],
+        false_claims: set[str],
+        short: dict[str, tuple[int, int]] | None = None,
+    ) -> None:
+        short = short or {}
         if false_claims:
             said = " and ".join(agent_checks.ACTIONS[n]["did"] for n in sorted(false_claims))
             summary = f"The agent said it {said}, but it hadn't. CareerPilot asked it to actually do it."
+        elif missing and set(short) >= missing:
+            parts = [f"{d} of {w} {agent_checks.ACTIONS[n]['thing']}" for n, (d, w) in sorted(short.items())]
+            done = " and ".join(parts)
+            summary = f"The agent stopped after {done} you asked for. CareerPilot asked it to finish."
         else:
             todo = " and ".join(agent_checks.ACTIONS[n]["thing"] for n in sorted(missing))
             summary = (
@@ -613,13 +698,20 @@ class AgentRunner:
         logger.info("agent_check run=%s missing=%d false_claims=%d", run.id, len(missing), len(false_claims))
 
     def _answer(
-        self, db: Session, run: AgentRun, text: str, note: str = "", false_claims: set[str] | None = None
+        self,
+        db: Session,
+        run: AgentRun,
+        text: str,
+        note: str = "",
+        false_claims: set[str] | None = None,
+        notes: list[str] | None = None,
     ) -> None:
         answer = _short(text or "", 4000) or "Done."
-        if false_claims:
-            fix = agent_checks.correction(false_claims)
+        fixes = ([agent_checks.correction(false_claims)] if false_claims else []) + (notes or [])
+        for fix in fixes:
             self._step(db, run, kind="check", summary=fix)
-            answer = f"{fix}\n\n{answer}"
+        if fixes:
+            answer = "\n\n".join([*fixes, answer])
         run.answer = answer
         self._step(db, run, kind="answer", summary=answer)
         self._finish(db, run, "completed", note or "Done.")

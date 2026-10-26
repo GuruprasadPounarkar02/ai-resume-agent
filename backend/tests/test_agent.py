@@ -67,6 +67,8 @@ class ScriptedOllama:
                 self.held.set()
                 self.release.wait(10)
             message = self.script.pop(0) if self.script else answer("Done.")
+            if callable(message):  # a turn that reacts to what CareerPilot sent
+                message = message(body)
             return httpx.Response(200, json={"message": {"role": "assistant", **message}, "done": True})
         if "format" in body:
             keys = body["format"].get("properties", {})
@@ -523,7 +525,7 @@ def test_an_answer_claiming_work_that_wasnt_done_is_sent_back(make_app):
         ]
     )
     client = make_app(ollama)
-    run = run_goal(client, "Add every job scoring over 50 to my tracker")
+    run = run_goal(client, "Add my two best jobs scoring over 50 to my tracker")
     assert tool_steps(run) == [("find_jobs", "ok"), ("track_job", "ok"), ("track_job", "ok")]
     check = next(s for s in run["steps"] if s["kind"] == "check")
     assert "said it added jobs to the tracker, but it hadn't" in check["summary"]

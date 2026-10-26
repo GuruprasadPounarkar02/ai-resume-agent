@@ -23,6 +23,8 @@ class JobFilters:
     found_after: datetime | None = None
     sort: str = "posted"  # posted | found | match
     min_score: int | None = None
+    # Titles containing any of these words or phrases (used by the AI agent's find_jobs).
+    title_any: list[str] = field(default_factory=list)
 
 
 def _country_clause(countries: list[str]):
@@ -45,6 +47,9 @@ def _filtered(filters: JobFilters, today: date, *, skip: str = "") -> Select:
     if filters.q.strip():
         like = f"%{filters.q.strip()}%"
         stmt = stmt.where(or_(Job.title.ilike(like), Job.company.ilike(like), Job.location.ilike(like)))
+    words = [w.strip() for w in filters.title_any if w.strip()]
+    if words:
+        stmt = stmt.where(or_(*(Job.title.ilike(f"%{w}%") for w in words)))
     if filters.countries and skip != "countries":
         stmt = stmt.where(_country_clause(filters.countries))
     if filters.levels and skip != "levels":

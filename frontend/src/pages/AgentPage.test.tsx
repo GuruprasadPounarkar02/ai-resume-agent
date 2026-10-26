@@ -213,6 +213,56 @@ describe("AI agent page", () => {
     expect(await screen.findByText("A reply to an earlier request.")).toBeInTheDocument();
   });
 
+  it("adds the jobs a finished request listed to the tracker in one click", async () => {
+    const user = userEvent.setup();
+    const listed = run({
+      status: "completed",
+      finished_at: "2026-10-26T09:03:00Z",
+      steps: [
+        step({
+          summary: "Found 3 jobs; best: Graduate Python Developer at Harbour Analytics (90).",
+          links: [
+            { kind: "job", id: 1, label: "Graduate Python Developer" },
+            { kind: "job", id: 2, label: "AI Engineer" },
+            { kind: "job", id: 3, label: "ML Engineer" },
+          ],
+        }),
+      ],
+    });
+    let posts = 0;
+    const { calls } = mockFetch({
+      "GET /api/agent": () => json(info),
+      "GET /api/agent/runs/current": () => json(listed),
+      "GET /api/agent/runs": () => json([]),
+      "POST /api/applications": () => {
+        posts += 1;
+        return posts === 2
+          ? json({ error: { code: "application_exists", message: "You're already tracking AI Engineer." } }, 409)
+          : json({ id: posts }, 201);
+      },
+    });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Add these jobs to your tracker (3)" }));
+    expect(await screen.findByText(/1 was already there/)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Added 2 to your tracker; 1 was already there.");
+    expect(calls.filter((c) => c.key === "POST /api/applications").map((c) => c.body)).toEqual([
+      { job_id: 1 },
+      { job_id: 2 },
+      { job_id: 3 },
+    ]);
+  });
+
+  it("doesn't offer to track jobs while the agent is still working", async () => {
+    mockFetch({
+      "GET /api/agent": () => json(info),
+      "GET /api/agent/runs/current": () => json(run()),
+      "GET /api/agent/runs": () => json([]),
+    });
+    renderPage();
+    expect(await screen.findByText(/Found 3 jobs/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Add these jobs/ })).not.toBeInTheDocument();
+  });
+
   it("opens an earlier request from the list", async () => {
     const user = userEvent.setup();
     const { calls } = mockFetch({

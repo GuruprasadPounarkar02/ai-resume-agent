@@ -36,11 +36,11 @@ of the tools below, and CareerPilot decides whether to run it.
 | --- | --- | --- |
 | `get_profile` | Reads your skills, experience and saved job preferences | — |
 | `search_jobs` | Searches your enabled job sites (the same search as **Search now**) | 1 |
-| `find_jobs` | Lists saved jobs, best match first, with their scores | — |
+| `find_jobs` | Lists saved jobs, best match first, with their scores; can filter by words in the title ("AI"), country, how recently posted, level and score | — |
 | `get_match` | Explains one match: score, skills shown and not shown, checks for you | — |
 | `tailor_resume` | Makes a **draft** tailored resume, with the usual claim checks | 5 |
 | `draft_cover_letter` | Writes a **draft** cover letter, with the usual sentence checks | 5 |
-| `track_job` | Adds a job to your tracker, linking the drafts made for it | 10 |
+| `track_job` | Adds jobs to your tracker, one or several in one call, linking the drafts made for them | 10 jobs |
 | `list_tracked` | Lists your applications and what still needs doing | — |
 
 There is deliberately no tool to approve a document, mark a job as applied, open or submit a form, delete anything or
@@ -57,6 +57,9 @@ All of these are enforced in code, not left to the model:
 - **Limits:** 16 tool calls per request, 4 at a time, 12 model turns, and the per-tool limits above. At the limit,
   the model is asked for its summary without tools.
 - **No repeated work:** calling the same tool with the same details again reuses the earlier result.
+- **Only the places you asked for:** small models sometimes fill in a country nobody mentioned ("United States"
+  for a UK job seeker). A country the agent gives is used only if your request names it, or a city or short name
+  for it ("London", "UK"); otherwise your saved countries are used, and the step says so.
 - **Checks still apply:** tailored resumes block claims your resume doesn't support, cover letters lose unsupported
   sentences, and match scores come from the deterministic scorer, not from the model.
 - **Untrusted text:** results sent to the model are short JSON fields (titles cut to 100 characters, no full
@@ -80,16 +83,30 @@ steps that actually ran (`agent_checks.py`):
   not to ask for permission you already gave.
 - **Claimed but not done:** if the answer says it made something no tool made, the agent is told so and asked to
   actually do it.
+- **Fewer than asked for:** "shortlist 10 AI jobs and add them to my tracker" asks for ten; "add every job over 80"
+  asks for all the jobs the agent listed. Tracking one and stopping counts as not finished.
+- **Told exactly what to do:** when the agent is sent back, it's given the exact call with the job ids from its own
+  results (`call track_job with {"job_ids": [55, 192, 64]}`), and offered only that tool for the next step. Small
+  models follow that far better than "add the jobs that fit".
 - Each of these shows as a **CareerPilot check** step. After two tries, an answer that still claims work that wasn't
-  done is shown with a correction at the top, so you're never told something happened when it didn't.
+  done is shown with a correction at the top, so you're never told something happened when it didn't. If it did
+  fewer than you asked for, the answer says how many ("added 3 of the 10 jobs you asked for").
+- Asks you rule out don't count: "add them to my tracker, no need to create a tailored resume or cover letter"
+  asks only for tracker entries.
 
-The checks match words, not meaning, so a question such as "what's in my tracker?" is answered normally.
+The checks match words, not meaning, so a question such as "what's in my tracker?" is answered normally. When
+nothing matched (the agent looked and found no jobs), it isn't sent back.
+
+**Finishing it yourself:** under every **Looked through your jobs** step of a finished request there's an **Add these
+jobs to your tracker** button. One click shortlists all the jobs that step listed (jobs already tracked are left as
+they are), so a model that won't make the call never leaves you stuck.
 
 ## Replying to the agent
 
 Under a finished request, **Reply to the agent** continues the conversation: "yes", "do that for the top two",
-"now write the cover letters too". The agent sees your earlier request, a record of what was really done (written by
-CareerPilot, with the job ids), and its earlier answer. A plain "yes" to "Would you like me to tailor your resume?"
+"now write the cover letters too", "add these 10 jobs to my tracker". The agent sees your earlier request, a record
+of what was really done (written by CareerPilot, with the job ids), and its earlier answer, and the checks know
+which jobs the earlier request listed. A plain "yes" to "Would you like me to tailor your resume?"
 counts as asking for it. Typing in the box at the top starts a fresh request with no memory of earlier ones.
 
 ## Choosing a model

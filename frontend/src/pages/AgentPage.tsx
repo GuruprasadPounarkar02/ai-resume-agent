@@ -177,7 +177,43 @@ function AboutPanel({ info }: { info: AgentInfo | null }) {
 
 // ----------------------------------------------------------------------------- a run
 
-function StepItem({ step }: { step: AgentStep }) {
+/** One click to track the jobs a find_jobs step listed: the way to finish when a small model
+ * says it added jobs to the tracker but didn't. Nothing is applied for; they're shortlisted. */
+function TrackJobsButton({ jobs }: { jobs: AgentLink[] }) {
+  const [state, setState] = useState<"idle" | "adding" | "done">("idle");
+  const [result, setResult] = useState({ added: 0, already: 0, failed: 0 });
+  const add = async () => {
+    setState("adding");
+    const counts = { added: 0, already: 0, failed: 0 };
+    for (const job of jobs) {
+      try {
+        await api.createApplication({ job_id: job.id });
+        counts.added += 1;
+      } catch (err) {
+        if (toApiError(err).code === "application_exists") counts.already += 1;
+        else counts.failed += 1;
+      }
+    }
+    setResult(counts);
+    setState("done");
+  };
+  if (state === "done") {
+    return (
+      <p className="agent-track-result" role="status">
+        Added {result.added} to <Link to="/applications">your tracker</Link>
+        {result.already > 0 && `; ${result.already} ${result.already === 1 ? "was" : "were"} already there`}
+        {result.failed > 0 && `; ${result.failed} couldn’t be added`}.
+      </p>
+    );
+  }
+  return (
+    <button type="button" className="button button--small" onClick={add} disabled={state === "adding"}>
+      {state === "adding" ? "Adding…" : `Add these jobs to your tracker (${jobs.length})`}
+    </button>
+  );
+}
+
+function StepItem({ step, finished }: { step: AgentStep; finished: boolean }) {
   if (step.kind === "thought") {
     return (
       <li className="agent-step agent-step--thought">
@@ -204,6 +240,7 @@ function StepItem({ step }: { step: AgentStep }) {
     );
   }
   const args = argumentText(step.arguments);
+  const jobLinks = step.links.filter((link) => link.kind === "job");
   return (
     <li className={`agent-step agent-step--${step.status}`}>
       <span className={`agent-step__status agent-step__status--${step.status}`}>{STEP_LABELS[step.status]}</span>
@@ -221,6 +258,9 @@ function StepItem({ step }: { step: AgentStep }) {
               </li>
             ))}
           </ul>
+        )}
+        {finished && step.tool === "find_jobs" && step.status === "ok" && jobLinks.length > 0 && (
+          <TrackJobsButton jobs={jobLinks} />
         )}
       </div>
     </li>
@@ -321,7 +361,7 @@ function RunView({
 
       <ol className="agent-steps">
         {run.steps.map((step) => (
-          <StepItem key={step.id} step={step} />
+          <StepItem key={step.id} step={step} finished={!active} />
         ))}
         {active && (
           <li className="agent-step agent-step--working">
