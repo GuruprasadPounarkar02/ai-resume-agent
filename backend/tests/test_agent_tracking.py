@@ -129,6 +129,7 @@ def test_shortlist_ten_ai_jobs_and_add_them_to_the_tracker(make_app):
 def test_a_model_that_never_tracks_gets_a_correction_and_the_shortfall(make_app):
     lie = answer("These jobs are now added to your tracker.")
     ollama = ScriptedOllama([calls(("find_jobs", {"min_score": 0, "limit": 3})), lie, lie, lie])
+    ollama.final = lie["content"]
     client = make_app(ollama)
     run = run_goal(client, "Add my 3 best jobs to my tracker")
     assert count(client, Application) == 0

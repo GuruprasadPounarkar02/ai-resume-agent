@@ -41,7 +41,7 @@ from app.schemas.match import MatchOut
 from app.services import letter_checker, match_service, resume_version_service, tailoring
 from app.services.claim_validator import SkillVocabulary
 from app.services.job_requirements import education_level, sentences
-from app.services.llm_service import LLMService, untrusted_block
+from app.services.llm_service import LLMResponseError, LLMService, untrusted_block
 from app.services.matching import EDU_RANK
 from app.services.profile_extractor import canonical_skill, skill_terms
 from app.services.resume_docx import render_letter_docx
@@ -352,6 +352,37 @@ def draft_with_ai(
     return Draft(greeting, paragraphs, closing, removed, "ai", llm.model, note)
 
 
+FALLBACK_NOTE = (
+    "Your local model didn't write a usable letter, so this is CareerPilot's template draft built "
+    "from your resume. Edit it, or try again."
+)
+
+
+def _ai_or_template(
+    llm: LLMService,
+    settings: Settings,
+    job: Job,
+    match: MatchOut,
+    ev: Evidence,
+    profile: CandidateProfileData,
+    vocab: SkillVocabulary,
+) -> Draft | None:
+    """The model's draft, or the template draft (with a note saying so) when the model gives no
+    usable text: never an empty letter."""
+    try:
+        draft = draft_with_ai(llm, settings, job, match, ev, profile, vocab)
+    except LLMResponseError as exc:
+        logger.info("cover_letter_fallback reason=bad_response detail=%s", exc.message[:80])
+        draft = None
+    if draft is not None and draft.paragraphs:
+        return draft
+    fallback = draft_from_template(job, match, ev)
+    fallback.note = FALLBACK_NOTE
+    if draft is not None:
+        fallback.removed = draft.removed  # keep what the checks removed from the model's attempt
+    return fallback
+
+
 def _lower_first(text: str) -> str:
     text = text.strip().rstrip(".")
     return text[:1].lower() + text[1:] if text[:2] != text[:2].upper() else text
@@ -431,11 +462,9 @@ def create_letter(
     vocab_names = _vocabulary(profile, match)
     vocab = SkillVocabulary.build(vocab_names)
     started = time.monotonic()
-    draft = (
-        draft_with_ai(llm, settings, job, match, ev, profile, vocab)
-        if use_ai
-        else draft_from_template(job, match, ev)
-    )
+    draft = _ai_or_template(llm, settings, job, match, ev, profile, vocab) if use_ai else None
+    if draft is None:
+        draft = draft_from_template(job, match, ev)
 
     number = (db.scalar(select(func.max(CoverLetter.version)).where(CoverLetter.job_id == job.id)) or 0) + 1
     c = profile.contact

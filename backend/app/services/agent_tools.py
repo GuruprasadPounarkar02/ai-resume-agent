@@ -73,6 +73,11 @@ class ToolContext:
     listed: list[int] = field(default_factory=list)
     tracked: set[int] = field(default_factory=set)
     looked: bool = False  # find_jobs ran (or the earlier request's jobs were carried over)
+    # Every job id a tool has shown in this request (or the earlier one, for a reply), with the
+    # titles and companies seen. A tool may only be given a job id from here: small models guess
+    # ids (12345) when they can't find a job, and a guessed id can be a real, different job.
+    seen_ids: set[int] = field(default_factory=set)
+    known_names: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -187,6 +192,12 @@ _COUNTRY_ALIASES = {
     "amsterdam": "Netherlands",
     "paris": "France",
     "remote": "Remote (Europe)",
+    "us": "United States",
+    "u.s.": "United States",
+    "usa": "United States",
+    "u.s.a.": "United States",
+    "america": "United States",
+    "united states of america": "United States",
 }
 
 
@@ -211,11 +222,17 @@ def _asked_places(ctx: ToolContext, values: list[str]) -> tuple[list[str], list[
     if not ctx.goal:
         return values, []
     text = " " + re.sub(r"[^\w]+", " ", ctx.goal.casefold()) + " "
+    # Your saved countries are always fine: the model often passes them back from get_profile.
+    db = getattr(ctx, "db", None)
+    saved = {c.casefold() for c in load_job_preferences(db).countries} if db is not None else set()
     kept: list[str] = []
     dropped: list[str] = []
     for value in values:
         key = re.sub(r"[^\w]+", " ", value.casefold()).strip()
         country = (_countries([value]) or [""])[0]
+        if country.casefold() in saved:
+            kept.append(value)
+            continue
         names = {key, re.sub(r"[^\w]+", " ", country.casefold()).strip()}
         names |= {re.sub(r"[^\w]+", " ", a).strip() for a, c in _COUNTRY_ALIASES.items() if c == country}
         (kept if any(n and f" {n} " in text for n in names) else dropped).append(value)
@@ -261,6 +278,12 @@ class FindArgs(_Args):
     query: str = Field(
         default="", max_length=100, description="Words to look for in the title, company or place."
     )
+    company: str = Field(
+        default="",
+        max_length=100,
+        description="Only jobs at this company. Use it whenever the user names a company; it also "
+        "finds jobs already in the tracker.",
+    )
     min_score: int | None = Field(default=None, ge=0, le=100, description="Only jobs scoring at least this.")
     levels: list[ExperienceLevel] = Field(
         default_factory=list, max_length=7, description="Experience levels."
@@ -289,8 +312,12 @@ def _title_words(values: list[str]) -> list[str]:
 def find_jobs(ctx: ToolContext, args: FindArgs) -> ToolResult:
     words = _title_words(args.roles)
     places, ignored = _asked_places(ctx, args.countries)
+    company = re.sub(r"[%_]", " ", args.company).strip()
+    # A job the user names may already be in the tracker; hiding it made the agent pick another.
+    include_tracked = args.include_tracked or bool(company or args.query.strip())
     filters = JobFilters(
         q=args.query.strip(),
+        company=company,
         levels=list(args.levels),
         sort="match",
         min_score=args.min_score,
@@ -298,7 +325,7 @@ def find_jobs(ctx: ToolContext, args: FindArgs) -> ToolResult:
         title_any=words,
         posted_after=utcnow() - timedelta(days=args.posted_within_days) if args.posted_within_days else None,
     )
-    fetch = args.limit if args.include_tracked else args.limit * 3
+    fetch = args.limit if include_tracked else args.limit * 3
     out = job_search_service.list_jobs(
         ctx.db, ctx.sources, filters, min(100, fetch * 2) if words else fetch, 0
     )
@@ -308,8 +335,7 @@ def find_jobs(ctx: ToolContext, args: FindArgs) -> ToolResult:
     rows = [
         j
         for j in out.items
-        if (args.include_tracked or j.application is None)
-        and (not whole or any(p.search(j.title) for p in whole))
+        if (include_tracked or j.application is None) and (not whole or any(p.search(j.title) for p in whole))
     ][: args.limit]
     ctx.looked = True
     if not ctx.tracked:
@@ -334,6 +360,8 @@ def find_jobs(ctx: ToolContext, args: FindArgs) -> ToolResult:
         score = f" ({best.match.overall_score})" if best.match else ""
         summary = f"Found {len(rows)} job{'s' if len(rows) != 1 else ''}; best: {_short(best.title, 60)}"
         summary += f" at {_short(best.company, 40)}{score}." if best.company else f"{score}."
+    elif company or args.query.strip():
+        summary = f"No saved job matches “{_short(company or args.query.strip(), 60)}”."
     else:
         summary = "No saved jobs match that."
     data: dict[str, Any] = {
@@ -346,6 +374,11 @@ def find_jobs(ctx: ToolContext, args: FindArgs) -> ToolResult:
         + ", ".join(str(j.id) for j in rows[:3])
         + "]}.",
     }
+    if not rows and (company or args.query.strip()):
+        data["note"] = (
+            "No saved job matches. Tell the user plainly. Don't use another job instead and never "
+            "guess a job_id. They can search for new jobs or add the job in Applications."
+        )
     if ignored:
         data["ignored"] = f"countries {', '.join(ignored)}: the user didn't ask for them"
         summary += f" Didn't limit it to {_short(', '.join(ignored), 60)}, which you didn't ask for."
@@ -561,7 +594,10 @@ def track_job(ctx: ToolContext, args: TrackArgs) -> ToolResult:
             already.append({**row, "status": STATUS_LABELS[app.status]})
         else:
             added.append({**row, "status": STATUS_LABELS[app.status], "linked": linked})
-        links.append({"kind": "application", "id": app.id, "label": _short(job.title, 60)})
+        link: dict[str, Any] = {"kind": "application", "id": app.id, "label": _short(job.title, 60)}
+        if existed:
+            link["existing"] = True  # already tracked: not something this request made
+        links.append(link)
     if not added and not already:
         raise AppError(" ".join(problems) or "No jobs to add.", code="job_not_found")
     # The run's limit counts jobs, not calls (the agent adds 1 for this call itself).

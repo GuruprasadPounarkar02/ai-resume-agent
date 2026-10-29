@@ -38,6 +38,10 @@ in `[square brackets]` for you to write, because only you can: why you want this
 If Ollama isn't running or the model times out, **Draft cover letter** shows the error and the template is offered
 instead. A draft is never saved half-done.
 
+The model must return at least two paragraphs. Small models sometimes left them out, which used to give an empty
+letter. Now the model is asked again, and if it still can't write one, or everything it wrote fails the checks,
+you get the template draft with a note saying so, never an empty letter.
+
 ## The checks
 
 Sentences about **you** (they contain "I", "my" or "me") are claims, and are checked against the resume text and

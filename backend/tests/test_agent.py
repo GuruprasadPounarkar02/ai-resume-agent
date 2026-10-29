@@ -269,19 +269,26 @@ def test_unknown_tools_and_bad_arguments_are_refused_and_explained_to_the_model(
     )
     client = make_app(ollama)
     run = run_goal(client)
-    assert tool_steps(run) == [("approve_resume", "refused"), ("get_match", "error"), ("get_match", "error")]
+    assert tool_steps(run) == [
+        ("approve_resume", "refused"),
+        ("get_match", "error"),
+        ("get_match", "refused"),
+    ]
     replies = [json.loads(tool_messages(b)[-1]["content"]) for b in ollama.agent_requests[1:4]]
     assert "no tool called 'approve_resume'" in replies[0]["error"]
     assert replies[1]["error"].startswith("Invalid arguments: job_id")
-    assert "no job with id 999" in replies[2]["error"]
+    # A job id no tool has shown is refused before anything runs: it's a guess.
+    assert "job_id 999 hasn't appeared in any result" in replies[2]["error"]
+    assert "used a job number it hadn't been shown (999)" in run["steps"][2]["summary"]
     assert run["status"] == "completed" and run["made"] == []
-    # Refused and invalid calls don't use up the tool budget; the lookup of a missing job does.
-    assert run["tool_calls"] == 1
+    # Refused and invalid calls don't use up the tool budget.
+    assert run["tool_calls"] == 0
 
 
 def test_limits_repeats_and_the_step_limit(make_app):
     many = calls(*[("find_jobs", {"limit": n}) for n in range(1, 6)])  # 5 at once: the 5th is refused
     script = [
+        calls(("find_jobs", {"include_tracked": True, "limit": 20})),
         calls(("get_match", {"job_id": 1}), ("get_match", {"job_id": 1})),  # the same call twice
         many,
     ]
@@ -293,8 +300,8 @@ def test_limits_repeats_and_the_step_limit(make_app):
     run = run_goal(client)
 
     steps = tool_steps(run)
-    assert steps[:2] == [("get_match", "ok"), ("get_match", "repeat")]
-    assert steps[2:7] == [("find_jobs", "ok")] * 4 + [("find_jobs", "refused")]
+    assert steps[1:3] == [("get_match", "ok"), ("get_match", "repeat")]
+    assert steps[3:8] == [("find_jobs", "ok")] * 4 + [("find_jobs", "refused")]
     assert run["tool_calls"] == agent_service.MAX_TOOL_CALLS
     assert any("limit of 16 tool calls" in s["summary"] for s in run["steps"])
     # After the last allowed turn the model is asked, without tools, for its summary.
@@ -325,11 +332,16 @@ def test_search_runs_once_per_request(make_app):
 
 def test_tailoring_twice_for_one_job_is_refused(make_app):
     ollama = ScriptedOllama(
-        [calls(("tailor_resume", {"job_id": 2})), calls(("tailor_resume", {"job_id": 2})), answer("ok")]
+        [
+            calls(("find_jobs", {})),
+            calls(("tailor_resume", {"job_id": 2})),
+            calls(("tailor_resume", {"job_id": 2})),
+            answer("ok"),
+        ]
     )
     client = make_app(ollama)
     run = run_goal(client)
-    assert tool_steps(run) == [("tailor_resume", "ok"), ("tailor_resume", "repeat")]
+    assert tool_steps(run)[1:] == [("tailor_resume", "ok"), ("tailor_resume", "repeat")]
     assert count(client, ResumeVersion) == 1
 
 
@@ -338,7 +350,11 @@ def test_tailoring_twice_for_one_job_is_refused(make_app):
 
 def test_stop_keeps_what_was_made(make_app):
     ollama = ScriptedOllama(
-        [calls(("track_job", {"job_id": 1})), calls(("track_job", {"job_id": 2})), answer("never reached")]
+        [
+            calls(("find_jobs", {}), ("track_job", {"job_id": 1})),
+            calls(("track_job", {"job_id": 2})),
+            answer("never reached"),
+        ]
     )
     ollama.hold_at = 1  # pause before the model's second turn
     client = make_app(ollama)
@@ -358,7 +374,7 @@ def test_stop_keeps_what_was_made(make_app):
     stopped = client.get("/api/agent/runs/current").json()
     assert stopped["status"] == "stopped"
     assert "kept for your review" in stopped["message"]
-    assert tool_steps(stopped) == [("track_job", "ok")]  # the second turn's call never ran
+    assert tool_steps(stopped) == [("find_jobs", "ok"), ("track_job", "ok")]  # turn 2 never ran
     assert [m["kind"] for m in stopped["made"]] == ["application"]
     assert client.post(f"/api/agent/runs/{run['id']}/stop").status_code == 409
 
@@ -391,7 +407,9 @@ def test_restart_marks_running_runs_stopped(make_app):
 
 
 def test_recent_runs_and_not_found(make_app):
-    client = make_app(ScriptedOllama([calls(("track_job", {"job_id": 1})), answer("Tracked it.")]))
+    client = make_app(
+        ScriptedOllama([calls(("find_jobs", {}), ("track_job", {"job_id": 1})), answer("Tracked it.")])
+    )
     assert client.get("/api/agent/runs/current").json() is None
     run_goal(client, "Track job 1")
     recent = client.get("/api/agent/runs").json()
@@ -399,7 +417,7 @@ def test_recent_runs_and_not_found(make_app):
     assert client.get("/api/agent/runs/99").status_code == 404
     # Your requests to the agent are part of your data: exported, and removed with everything else.
     exported = client.get("/api/data/export").json()["agent_runs"]
-    assert exported[0]["goal"] == "Track job 1" and exported[0]["steps"][0]["tool"] == "track_job"
+    assert exported[0]["goal"] == "Track job 1" and exported[0]["steps"][1]["tool"] == "track_job"
     deleted = client.post("/api/data/delete", json={"scope": "everything", "confirm": "DELETE"}).json()
     assert deleted["rows"]["agent_runs"] == 1
     assert client.get("/api/agent/runs").json() == []
@@ -539,9 +557,11 @@ def test_an_answer_claiming_work_that_wasnt_done_is_sent_back(make_app):
 def test_an_answer_that_keeps_claiming_work_gets_a_correction(make_app):
     lie = answer("I've added the jobs to your tracker.")
     ollama = ScriptedOllama([calls(("find_jobs", {})), lie, lie, lie])
+    ollama.final = "I've added the jobs to your tracker."  # and keeps saying it when asked to correct
     client = make_app(ollama)
     run = run_goal(client, "Add my best jobs to my tracker")
-    assert [s["kind"] for s in run["steps"]].count("check") == agent_service.MAX_NUDGES + 1
+    # Sent back twice, asked once to correct the answer, then the correction note.
+    assert [s["kind"] for s in run["steps"]].count("check") == agent_service.MAX_NUDGES + 2
     assert run["answer"].startswith("CareerPilot check: the answer below mentions tracker entries")
     assert "the agent didn't make any" in run["answer"]
     assert count(client, Application) == 0 and run["made"] == []

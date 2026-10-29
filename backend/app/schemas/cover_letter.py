@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -76,5 +76,8 @@ class CoverLetterApprove(BaseModel):
 
 class LLMCoverLetter(BaseModel):
     greeting: str = ""
-    paragraphs: list[str] = Field(default_factory=list)
+    # Required, with at least two non-empty paragraphs: small models sometimes left the list out or
+    # empty, which used to pass and gave an empty letter. Now that fails validation, so the model is
+    # asked again, and the template draft is used if it still can't write one.
+    paragraphs: list[Annotated[str, Field(min_length=1)]] = Field(min_length=2, max_length=6)
     closing: str = ""

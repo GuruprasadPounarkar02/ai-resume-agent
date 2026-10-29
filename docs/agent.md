@@ -36,7 +36,7 @@ of the tools below, and CareerPilot decides whether to run it.
 | --- | --- | --- |
 | `get_profile` | Reads your skills, experience and saved job preferences | — |
 | `search_jobs` | Searches your enabled job sites (the same search as **Search now**) | 1 |
-| `find_jobs` | Lists saved jobs, best match first, with their scores; can filter by words in the title ("AI"), country, how recently posted, level and score | — |
+| `find_jobs` | Lists saved jobs, best match first, with their scores; can filter by company, words in the title ("AI"), country, how recently posted, level and score. Looking up a company also finds jobs already in your tracker | — |
 | `get_match` | Explains one match: score, skills shown and not shown, checks for you | — |
 | `tailor_resume` | Makes a **draft** tailored resume, with the usual claim checks | 5 |
 | `draft_cover_letter` | Writes a **draft** cover letter, with the usual sentence checks | 5 |
@@ -57,9 +57,14 @@ All of these are enforced in code, not left to the model:
 - **Limits:** 16 tool calls per request, 4 at a time, 12 model turns, and the per-tool limits above. At the limit,
   the model is asked for its summary without tools.
 - **No repeated work:** calling the same tool with the same details again reuses the earlier result.
+- **Only job numbers it has been shown:** a tool can only be given a job id that a result in this
+  request (or the one you're replying to) showed. Small models guess ids such as 12345 when they
+  can't find a job, and a guess can be a real but different job, so guesses are refused and the
+  agent is told to look the job up first.
 - **Only the places you asked for:** small models sometimes fill in a country nobody mentioned ("United States"
   for a UK job seeker). A country the agent gives is used only if your request names it, or a city or short name
-  for it ("London", "UK"); otherwise your saved countries are used, and the step says so.
+  for it ("London", "UK"), or it's one of your saved countries; otherwise your saved countries are
+  used, and the step says so.
 - **Checks still apply:** tailored resumes block claims your resume doesn't support, cover letters lose unsupported
   sentences, and match scores come from the deterministic scorer, not from the model.
 - **Untrusted text:** results sent to the model are short JSON fields (titles cut to 100 characters, no full
@@ -73,6 +78,10 @@ All of these are enforced in code, not left to the model:
   data wait while the agent works, and only one agent request runs at once.
 
 ## Answers are checked against what was done
+
+**Only what you asked for is ever carried out.** The checks below can send the agent back to finish
+work you asked for. They never turn a mention of something else into an action: if a question's
+answer says "I've tailored your resume", the answer is corrected, and no resume is made.
 
 Small models sometimes stop early ("Would you like me to tailor your resume?") or claim work they never did ("I've
 added these jobs to your tracker" without adding any). Before an answer is accepted, CareerPilot compares it with the
@@ -95,7 +104,19 @@ steps that actually ran (`agent_checks.py`):
   asks only for tracker entries.
 
 The checks match words, not meaning, so a question such as "what's in my tracker?" is answered normally. When
-nothing matched (the agent looked and found no jobs), it isn't sent back.
+nothing matched (the agent looked and found no jobs), it isn't sent back. "Ok, forget that one and
+show me others" is a new request; only a short, plain "yes" takes up an offer from the earlier answer.
+
+**The final answer is checked too.** Before you see it, CareerPilot looks for:
+
+- job numbers no step returned ("New Job ID: 709"),
+- job titles shown in bold that match nothing the steps found,
+- things the agent can't do said as done ("I've updated your preferences", "applied", "deleted"),
+- work it says it did that didn't happen.
+
+If it finds any, the agent is asked once to rewrite the answer from the results, and that shows as a
+**CareerPilot check** step. If the rewrite still says them, the answer is shown with a note saying
+exactly what isn't true.
 
 **Finishing it yourself:** under every **Looked through your jobs** step of a finished request there's an **Add these
 jobs to your tracker** button. One click shortlists all the jobs that step listed (jobs already tracked are left as
