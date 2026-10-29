@@ -74,7 +74,8 @@ _SUPPORTS = {
     "tailor_resume": re.compile(r"tailor|resume|\bcv\b|prepar", re.I),
     "draft_cover_letter": re.compile(r"letter|prepar", re.I),
 }
-LEVELS = ("internship", "graduate", "entry_level", "junior", "mid", "senior", "lead")
+# The levels jobs are labelled with (lead, staff and principal roles count as senior).
+LEVELS = ("internship", "graduate", "entry_level", "junior", "mid", "senior")
 _LEVEL_WORDS = {
     "intern": "internship",
     "internships": "internship",
@@ -86,8 +87,9 @@ _LEVEL_WORDS = {
     "mid level": "mid",
     "mid-level": "mid",
     "midlevel": "mid",
-    "staff": "lead",
-    "principal": "lead",
+    "staff": "senior",
+    "principal": "senior",
+    "lead": "senior",
 }
 
 
@@ -137,7 +139,7 @@ tracked), search_new_jobs (search job sites for new listings), chat (anything el
 - company, job_title: when the user names a specific job or employer.
 - location: a city or region ("London", "Cardiff"). countries: countries named.
 - min_score: lowest match score asked for. posted_within_days: how recent ("this week" = 7).
-- levels / exclude_levels: from internship, graduate, entry_level, junior, mid, senior, lead.
+- levels / exclude_levels: from internship, graduate, entry_level, junior, mid, senior.
 - how_many: a number of jobs asked for. all_matching: true for "all", "every", "each".
 - earlier_positions: for a reply, the positions in the earlier list it refers to ("the top two" = \
 [1, 2], "the second one" = [2]).
@@ -462,8 +464,8 @@ def complete(
         ]
     elif form.company.strip() or form.job_title.strip():
         _resolve_named(db, out, form.company.strip(), form.job_title.strip())
-    elif not form.tasks:
-        # The model couldn't fill the form: look for "at Sanderson" or "the Sanderson job".
+    else:
+        # The model didn't name a company or job: look for "at Sanderson" or "the Sanderson job".
         company, name = _named_from(goal)
         if company:
             _resolve_named(db, out, company, "")
@@ -581,7 +583,7 @@ _WORD_LEVELS = {
     "intern": "internship",
     "interns": "internship",
     "senior": "senior",
-    "lead": "lead",
+    "lead": "senior",
     "graduate": "graduate",
 }
 

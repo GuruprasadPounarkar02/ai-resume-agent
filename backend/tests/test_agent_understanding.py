@@ -155,7 +155,7 @@ def test_places_and_levels_are_tidied(make_app):
         assert u.filters["countries"] == ["United Kingdom"]
         # Left out, not turned into levels to include: jobs whose level isn't stated still count.
         assert "levels" not in u.filters
-        assert u.memory["exclude_levels"] == ["senior", "lead"]
+        assert u.memory["exclude_levels"] == ["senior"]
     finally:
         db.close()
 

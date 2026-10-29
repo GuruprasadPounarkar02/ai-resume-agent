@@ -1,6 +1,6 @@
 [project]
 name = "careerpilot-backend"
-version = "0.12.0"
+version = "0.13.0"
 description = "CareerPilot AI backend: local-first job search and resume optimisation"
 requires-python = ">=3.11"
 

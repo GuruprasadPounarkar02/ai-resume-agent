@@ -116,12 +116,14 @@ the repetitive parts while keeping you in control: it never invents experience, 
   for you, and stops. It never submits, never ticks boxes, and never answers right-to-work, visa, salary or
   equal-opportunities questions. You check the form, press Submit on the site, then confirm in CareerPilot. Works best
   on Greenhouse and Lever forms.
-- **AI agent** — describe what you want ("find graduate Python roles I match well and prepare the best two") and your
-  local model plans the steps itself: it chooses among eight CareerPilot tools (read your profile, search, list jobs,
-  explain a match, tailor a resume, draft a letter, add to the tracker, check the tracker), looks at each result and
-  decides what to do next. CareerPilot checks every tool call (known tool, valid arguments, per-request limits), shows
-  each step as it happens, and keeps every draft for your review. There is no tool to approve, apply, submit or
-  delete. Needs a model with tool calling, such as `qwen2.5:7b`. Details: [docs/agent.md](docs/agent.md).
+- **AI agent** — describe what you want ("find graduate Python roles I match well and prepare the best two"). It
+  first shows **what it understood** (tasks, filters, how many, which job, which changes) and, before changing
+  anything, waits for **Go ahead**; when it isn't clear which jobs you mean, it asks. Common requests run a fixed plan
+  in code; anything else is planned step by step by your local model using eight CareerPilot tools. Only changes your
+  request asks for can be made, named jobs are looked up rather than guessed, replies remember what you ruled out,
+  and every answer is checked against what the steps returned. There is no tool to approve, apply, submit or delete.
+  Needs a model with tool calling, such as `qwen2.5:7b`. Details: [docs/agent.md](docs/agent.md); measure it with
+  the evaluation set in [docs/evals.md](docs/evals.md).
 - **Settings** — choose target countries, role levels (graduate, fresher, junior, entry-level, internship), job titles,
   work modes, keywords, a minimum match score and the match score weights; turn job sources on or off, see whether
   their keys are set and how many requests were used today, and add the companies whose Greenhouse or Lever careers
@@ -237,8 +239,9 @@ frontend/
     layouts/AppLayout.tsx  menu, backend-offline banner, focus on page change
     types/api.ts
 scripts/check.sh         runs every automated check
+backend/evals/           agent evaluation: cases.yaml, a fictional fixture, the runner (python -m evals.run_evals)
 docs/                    setup.md, architecture.md, privacy.md, job_sources.md, matching.md, tailoring.md,
-                         cover_letters.md, applications.md, apply_assistant.md, acceptance.md
+                         cover_letters.md, applications.md, apply_assistant.md, agent.md, evals.md, acceptance.md
 ```
 
 ## Prerequisites
@@ -414,6 +417,7 @@ Optional checks against real services (from `backend`, with the virtual environm
 
 ```bash
 RUN_OLLAMA_TESTS=1 pytest -m ollama            # your local Ollama and OLLAMA_MODEL
+python -m evals.run_evals                      # the agent evaluation set against your model (docs/evals.md)
 RUN_JOB_SOURCE_TESTS=1 pytest -m job_sources   # one small request to each job site (Adzuna/Reed if keys are set)
 # PowerShell: $env:RUN_OLLAMA_TESTS=1; pytest -m ollama
 ```
