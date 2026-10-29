@@ -871,7 +871,7 @@ export interface FillReport {
 
 // ----------------------------------------------------------------------------- AI agent (Phase 10)
 
-export type AgentRunStatus = "running" | "stopping" | "stopped" | "completed" | "failed";
+export type AgentRunStatus = "running" | "stopping" | "stopped" | "completed" | "failed" | "waiting" | "question";
 export type AgentStepKind = "thought" | "tool" | "check" | "answer" | "error";
 export type AgentStepStatus = "ok" | "error" | "refused" | "repeat";
 export type AgentLinkKind = "job" | "resume" | "letter" | "application";
@@ -895,6 +895,30 @@ export interface AgentStep {
   created_at: string;
 }
 
+/** What CareerPilot understood the request to be, shown before (and while) it works. */
+export interface AgentIntent {
+  summary: string;
+  tasks: string[];
+  task_labels: string[];
+  changes: string[];
+  change_labels: string[];
+  filters: {
+    roles?: string[];
+    location?: string;
+    countries?: string[];
+    min_score?: number;
+    posted_within_days?: number;
+    levels?: string[];
+  };
+  how_many: number | null;
+  all_matching: boolean;
+  jobs: { id: number; label: string }[];
+  question: string;
+  options: string[];
+  source: string;
+  direct: boolean;
+}
+
 export interface AgentRun {
   id: number;
   goal: string;
@@ -905,6 +929,7 @@ export interface AgentRun {
   tool_calls: number;
   max_tool_calls: number;
   previous_run_id: number | null;
+  intent?: AgentIntent | null;
   steps: AgentStep[];
   made: AgentLink[];
   created_at: string;

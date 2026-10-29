@@ -175,8 +175,19 @@ def test_a_guessed_job_number_is_refused_even_when_it_exists(make_app):
     """Run 31 used job 73: a real job, but not one any tool had shown, so the wrong one."""
     ollama = ScriptedOllama([calls(("tailor_resume", {"job_id": 2})), answer("I couldn't find it.")])
     client = make_app(ollama)
-    run = run_goal(client, "Tailor my resume for the Robert Walters job")
+    run = run_goal(client, "Tailor my resume for my best match")
     assert tool_steps(run) == [("tailor_resume", "refused")]
+    assert count(client, ResumeVersion) == 0
+
+
+def test_a_named_job_that_isnt_saved_is_answered_without_guessing(make_app):
+    """Run 23 ("the Senior Staff Engineer job at Google") looped and guessed ids. Now CareerPilot
+    looks it up first and says plainly that it isn't saved; the model never runs a tool."""
+    ollama = ScriptedOllama([calls(("tailor_resume", {"job_id": 2}))])
+    client = make_app(ollama)
+    run = run_goal(client, "Tailor my resume for the Robert Walters job")
+    assert tool_steps(run) == [] and ollama.agent_requests == []
+    assert run["answer"].startswith("I couldn't find a saved job matching “Robert Walters”")
     assert count(client, ResumeVersion) == 0
 
 

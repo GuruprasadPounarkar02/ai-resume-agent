@@ -176,7 +176,8 @@ def test_a_reply_uses_the_jobs_the_earlier_request_listed(make_app):
         answer("Added them."),
     ]
     started = client.post(
-        "/api/agent/runs", json={"goal": "add these 4 jobs to tracker", "previous_run_id": 1}
+        "/api/agent/runs",
+        json={"goal": "add these 4 jobs to tracker", "previous_run_id": 1, "confirm_changes": False},
     )
     assert started.status_code == 201
     assert client.app.state.agent_runner.wait(30)

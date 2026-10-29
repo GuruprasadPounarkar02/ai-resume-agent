@@ -103,7 +103,8 @@ _ASKS = {
         r"|\bshortlist\b|\btrack (them|it|these|those|the|all|every|each|my|jobs?)\b"
     ),
     "tailor_resume": re.compile(
-        r"\btailor|\b(make|create|prepare|write|update|optimi[sz]e)\b[^.!?\n]{0,40}\b(resume|cv)"
+        # "tailor", "tailoring", not "tailored": "approve my tailored resume" asks for no new one.
+        r"\btailor(?!ed)|\b(make|create|prepare|write|update|optimi[sz]e)\b[^.!?\n]{0,40}\b(resume|cv)"
     ),
     "draft_cover_letter": re.compile(
         r"\b(cover (letter|page)|motivation letter)"

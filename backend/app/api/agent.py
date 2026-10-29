@@ -41,6 +41,25 @@ def start(
         payload.goal,
         prep_busy=request.app.state.prep_runner.busy,
         previous_run_id=payload.previous_run_id,
+        confirm_changes=payload.confirm_changes,
+    )
+    return service.run_out(db, run)
+
+
+@router.post(
+    "/runs/{run_id}/confirm",
+    response_model=AgentRunOut,
+    summary="Go ahead with a request that was waiting for you to check what it understood",
+)
+def confirm(
+    run_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    llm: LLMService = Depends(get_llm_service),
+    runner: service.AgentRunner = Depends(get_runner),
+) -> AgentRunOut:
+    run = service.confirm(
+        db, llm, runner, service.get_or_404(db, run_id), prep_busy=request.app.state.prep_runner.busy
     )
     return service.run_out(db, run)
 

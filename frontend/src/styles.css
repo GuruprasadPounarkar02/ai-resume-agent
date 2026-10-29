@@ -3335,6 +3335,63 @@ a.button {
   gap: 0.25rem 1rem;
   font-size: var(--step--1);
 }
+.agent-confirm {
+  margin: 0.25rem 0 0.75rem;
+}
+.agent-intent {
+  margin: 1rem 0;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--chart);
+  border-radius: var(--radius-m);
+  background: var(--paper);
+}
+.agent-intent h3 {
+  margin: 0 0 0.25rem;
+  font-size: var(--step-0);
+}
+.agent-intent__summary {
+  margin: 0 0 0.75rem;
+  font-size: var(--step-1);
+}
+.agent-intent__facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.3rem 1rem;
+  margin: 0;
+  font-size: var(--step--1);
+}
+.agent-intent__facts dt {
+  color: var(--ink-soft);
+}
+.agent-intent__facts dd {
+  margin: 0;
+}
+.agent-confirm-box {
+  margin: 0 0 1rem;
+}
+.agent-question {
+  margin: 0 0 1rem;
+  padding: 1rem 1.25rem;
+  border-radius: var(--radius-m);
+  background: color-mix(in srgb, var(--chart) 10%, var(--surface));
+}
+.agent-question h3 {
+  margin: 0 0 0.25rem;
+  font-size: var(--step-0);
+}
+.agent-question p {
+  margin: 0;
+  font-size: var(--step-1);
+}
+@media (max-width: 560px) {
+  .agent-intent__facts {
+    grid-template-columns: 1fr;
+  }
+  .agent-intent__facts dd {
+    margin-bottom: 0.4rem;
+  }
+}
 .agent-step__body > .button,
 .agent-track-result {
   margin-top: 0.6rem;

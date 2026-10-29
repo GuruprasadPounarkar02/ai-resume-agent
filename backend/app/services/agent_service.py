@@ -43,13 +43,15 @@ from app.errors import AppError
 from app.models import AgentRun, AgentStep, Application, CoverLetter, Job, ResumeVersion
 from app.schemas.agent import (
     AgentInfo,
+    AgentIntentOut,
     AgentLink,
     AgentRunOut,
     AgentRunSummary,
     AgentStepOut,
     AgentToolInfo,
 )
-from app.services import agent_checks, agent_tools
+from app.services import agent_checks, agent_intent, agent_tools
+from app.services.agent_intent import Understood
 from app.services.agent_tools import TOOLS, ToolContext
 from app.services.job_search_service import ClientFactory
 from app.services.job_sources import JobSource
@@ -178,7 +180,7 @@ def _listed_jobs(run: AgentRun) -> list[int]:
 
 
 def _todo(
-    ctx: ToolContext, wanted: set[str], goal: str
+    ctx: ToolContext, wanted: set[str], goal: str, how_many: int | None = None, all_matching: bool = False
 ) -> tuple[set[str], dict[str, list[int]], dict[str, tuple[int, int]]]:
     """What the request still needs, worked out from what the tools really did.
 
@@ -204,6 +206,10 @@ def _todo(
             other = ctx.letters if name == "tailor_resume" else ctx.versions
             preferred = list(other)
             count = agent_checks.wanted_count(goal, plural_means_all=False)
+        if how_many:
+            count = how_many
+        elif all_matching:
+            count = None
         pool = list(dict.fromkeys([*preferred, *ctx.listed, *made]))
         need = len(pool) if count is None else min(count, len(pool))
         if tool.limit is not None:
@@ -266,6 +272,40 @@ def _seed_from(db: Session, ctx: ToolContext, previous: AgentRun) -> None:
         for job in db.scalars(select(Job).where(Job.id.in_(job_ids))):
             ctx.seen_ids.add(job.id)
             ctx.known_names |= {job.title, job.company}
+
+
+def _earlier_jobs(db: Session, previous: AgentRun | None) -> list[dict[str, Any]]:
+    """The jobs the earlier request listed, in order, for "the top two" in a reply."""
+    if previous is None:
+        return []
+    ids = _listed_jobs(previous)
+    understood = Understood.from_dict(previous.intent)
+    if not ids and understood is not None:
+        ids = [int(j["id"]) for j in understood.jobs]
+    rows = {j.id: j for j in db.scalars(select(Job).where(Job.id.in_(ids)))} if ids else {}
+    return [
+        {"id": i, "label": f"{_short(rows[i].title, 70)} at {_short(rows[i].company, 40)}"}
+        for i in ids
+        if i in rows
+    ]
+
+
+CHANGE_WORDS = {
+    "track_job": "add jobs to your tracker",
+    "tailor_resume": "tailor your resume",
+    "draft_cover_letter": "write a cover letter",
+}
+
+
+def intent_out(data: dict[str, Any] | None) -> AgentIntentOut | None:
+    understood = Understood.from_dict(data)
+    if understood is None:
+        return None
+    return AgentIntentOut(
+        **understood.as_dict(),
+        task_labels=[agent_intent.TASK_WORDS.get(t, t) for t in understood.tasks],
+        change_labels=[CHANGE_WORDS.get(c, c) for c in understood.changes],
+    )
 
 
 def _job_ids(tool_name: str, args: Any) -> list[int]:
@@ -345,6 +385,7 @@ def run_out(db: Session, run: AgentRun) -> AgentRunOut:
         tool_calls=run.tool_calls,
         max_tool_calls=MAX_TOOL_CALLS,
         previous_run_id=run.previous_run_id,
+        intent=intent_out(run.intent),
         steps=[
             AgentStepOut(
                 id=s.id,
@@ -429,6 +470,7 @@ def start(
     *,
     prep_busy: bool,
     previous_run_id: int | None = None,
+    confirm_changes: bool = True,
 ) -> AgentRun:
     if previous_run_id is not None:
         get_or_404(db, previous_run_id)
@@ -451,8 +493,20 @@ def start(
                 code="ollama_not_ready",
                 status_code=409,
             )
+        # A request still waiting for "Go ahead" is replaced by the new one.
+        for old in db.scalars(select(AgentRun).where(AgentRun.status == "waiting")):
+            old.status, old.message, old.finished_at = (
+                "stopped",
+                "Not run: you sent another request.",
+                datetime.now(UTC),
+            )
         run = AgentRun(
-            goal=goal, status="running", model=llm.model or "", message="", previous_run_id=previous_run_id
+            goal=goal,
+            status="running",
+            model=llm.model or "",
+            message="",
+            previous_run_id=previous_run_id,
+            confirm_changes=confirm_changes,
         )
         db.add(run)
         db.commit()
@@ -470,9 +524,51 @@ def start(
         return run
 
 
+def confirm(db: Session, llm: LLMService, runner: AgentRunner, run: AgentRun, *, prep_busy: bool) -> AgentRun:
+    """ "Go ahead": carry out a request that was waiting for you to check what was understood."""
+    with _CONTROL:
+        db.refresh(run)
+        if run.status != "waiting":
+            raise AppError(
+                "That request isn't waiting for you.", code="agent_run_not_waiting", status_code=409
+            )
+        _heal(db, runner)
+        if runner.busy or db.scalars(select(AgentRun).where(AgentRun.status.in_(ACTIVE))).first():
+            raise _busy_error()
+        if prep_busy:
+            raise AppError(
+                "Applications are being prepared in the background.",
+                hint="Wait for that run to finish, then try again.",
+                code="prep_run_active",
+                status_code=409,
+            )
+        status = llm.check_status()
+        if not status.ready:
+            raise AppError(
+                f"Your local AI isn't ready: {status.message}",
+                hint=status.hint or "Start Ollama and check your model on the Pre-flight check page.",
+                code="ollama_not_ready",
+                status_code=409,
+            )
+        run.status, run.message = "running", ""
+        db.commit()
+        logger.info("agent_run_confirmed id=%s", run.id)
+        runner.start(run.id)
+        return run
+
+
 def stop(db: Session, runner: AgentRunner, run: AgentRun) -> AgentRun:
     with _CONTROL:
         db.refresh(run)
+        if run.status == "waiting":
+            # Cancel a request that was waiting for "Go ahead": nothing was done.
+            run.status, run.message, run.finished_at = (
+                "stopped",
+                "Cancelled. Nothing was changed.",
+                datetime.now(UTC),
+            )
+            db.commit()
+            return run
         if run.status in ACTIVE and not runner.busy:
             _heal(db, runner)
             db.refresh(run)
@@ -589,15 +685,40 @@ class AgentRunner:
             {"role": "system", "content": f"{SYSTEM_PROMPT}\n\nToday is {date.today().isoformat()}."},
         ]
         previous = db.get(AgentRun, run.previous_run_id) if run.previous_run_id else None
+        timeout = self._settings.ollama_timeout_seconds
+        earlier = _earlier_jobs(db, previous)
+
+        # 1. Understand the request first, and show it. A question or a missing job ends here;
+        #    a request that changes things waits for "Go ahead" when you asked to be asked.
+        understood = Understood.from_dict(run.intent)
+        if understood is None:
+            understood = agent_intent.understand(db, llm, run.goal, previous, earlier, timeout)
+            run.intent = understood.as_dict()
+            db.commit()
+            if understood.answer:
+                self._answer(db, run, understood.answer)
+                return
+            if understood.question:
+                run.answer = understood.question
+                self._finish(db, run, "question", "Waiting for your answer.")
+                return
+            if understood.changes and run.confirm_changes:
+                run.status, run.message = "waiting", "Check what I understood, then press Go ahead."
+                db.commit()
+                logger.info("agent_run_waiting id=%s", run.id)
+                return
+
         if previous is not None:
             # A follow-up: show the model the earlier request, what was really done, and its answer.
             messages += [
                 {"role": "user", "content": previous.goal},
                 {"role": "assistant", "content": _recap(previous)},
             ]
-        messages.append({"role": "user", "content": run.goal})
+        messages.append({"role": "user", "content": f"{run.goal}\n\n({understood.brief()})"})
         ctx.goal = run.goal
-        wanted = agent_checks.requested(run.goal)
+        # 2. Only the changes your request asks for can be made; others are refused.
+        wanted = set(understood.changes)
+        ctx.allowed_changes = set(wanted)
         count_goal = run.goal
         if previous is not None:
             ctx.goal += "\n" + previous.goal
@@ -606,14 +727,17 @@ class AgentRunner:
             ctx.looked = bool(ctx.listed)
             _seed_from(db, ctx, previous)
             if agent_checks.is_affirmative(run.goal):
-                # "yes" to "Would you like me to tailor your resume?" asks for what was offered.
-                wanted |= agent_checks.requested(previous.answer) | agent_checks.requested(previous.goal)
                 count_goal = previous.goal
+        if understood.jobs:
+            # 3. The jobs you meant, looked up by CareerPilot: the agent works on these.
+            ids = [int(j["id"]) for j in understood.jobs]
+            ctx.seen_ids |= set(ids)
+            ctx.known_names |= {str(j["label"]) for j in understood.jobs}
+            ctx.listed, ctx.looked = ids, True
         nudges = 0
         all_specs = agent_tools.specs()
         specs = all_specs
         seen: dict[str, dict[str, Any]] = {}
-        timeout = self._settings.ollama_timeout_seconds
         for _turn in range(MAX_TURNS):
             reply = llm.chat_with_tools(messages, specs, timeout=timeout)
             specs = all_specs
@@ -623,7 +747,9 @@ class AgentRunner:
                 # Only work you asked for is sent back to be done. A claim about anything else is
                 # corrected in the answer below, never turned into an action.
                 asked_false = (agent_checks.claimed(reply.content) - done) & wanted
-                missing, plan, short = _todo(ctx, wanted, count_goal)
+                missing, plan, short = _todo(
+                    ctx, wanted, count_goal, understood.how_many, understood.all_matching
+                )
                 todo = missing | asked_false
                 if todo and nudges < MAX_NUDGES and run.tool_calls < MAX_TOOL_CALLS:
                     nudges += 1
@@ -687,6 +813,13 @@ class AgentRunner:
                 "error": f"Call at most {MAX_CALLS_PER_TURN} tools at a time. Call this one again later."
             }
             summary = f"{tool.label}: refused, too many tools asked for at once."
+        elif (
+            tool.name in _MAKERS and ctx.allowed_changes is not None and tool.name not in ctx.allowed_changes
+        ):
+            payload = {
+                "error": "The user didn't ask for this change, so it wasn't made. Do only what they asked."
+            }
+            summary = f"{tool.label}: refused, your request didn't ask for this."
         elif tool.limit is not None and ctx.used[tool.name] >= tool.limit:
             payload = {"error": f"{tool.name} can be used at most {tool.limit} times per request."}
             times = f"{tool.limit} time{'s' if tool.limit != 1 else ''}"

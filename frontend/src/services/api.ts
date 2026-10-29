@@ -206,11 +206,16 @@ export const api = {
   stopPrepRun: (id: number) => request<PrepRun>(`/api/prep-runs/${id}/stop`, { method: "POST" }),
   continuePrepRun: (id: number) => request<PrepRun>(`/api/prep-runs/${id}/continue`, { method: "POST" }),
   agentInfo: () => request<AgentInfo>("/api/agent"),
-  startAgent: (goal: string, previousRunId?: number) =>
+  startAgent: (goal: string, previousRunId?: number, confirmChanges = true) =>
     request<AgentRun>("/api/agent/runs", {
       method: "POST",
-      body: JSON.stringify(previousRunId ? { goal, previous_run_id: previousRunId } : { goal }),
+      body: JSON.stringify(
+        previousRunId
+          ? { goal, previous_run_id: previousRunId, confirm_changes: confirmChanges }
+          : { goal, confirm_changes: confirmChanges },
+      ),
     }),
+  confirmAgent: (id: number) => request<AgentRun>(`/api/agent/runs/${id}/confirm`, { method: "POST" }),
   currentAgentRun: () => request<AgentRun | null>("/api/agent/runs/current"),
   agentRun: (id: number) => request<AgentRun>(`/api/agent/runs/${id}`),
   agentRuns: () => request<AgentRunSummary[]>("/api/agent/runs"),

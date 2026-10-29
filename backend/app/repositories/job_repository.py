@@ -26,6 +26,7 @@ class JobFilters:
     # Titles containing any of these words or phrases (used by the AI agent's find_jobs).
     title_any: list[str] = field(default_factory=list)
     company: str = ""
+    location: str = ""
 
 
 def _country_clause(countries: list[str]):
@@ -50,6 +51,8 @@ def _filtered(filters: JobFilters, today: date, *, skip: str = "") -> Select:
         stmt = stmt.where(or_(Job.title.ilike(like), Job.company.ilike(like), Job.location.ilike(like)))
     if filters.company.strip():
         stmt = stmt.where(Job.company.ilike(f"%{filters.company.strip()}%"))
+    if filters.location.strip():
+        stmt = stmt.where(Job.location.ilike(f"%{filters.location.strip()}%"))
     words = [w.strip() for w in filters.title_any if w.strip()]
     if words:
         stmt = stmt.where(or_(*(Job.title.ilike(f"%{w}%") for w in words)))

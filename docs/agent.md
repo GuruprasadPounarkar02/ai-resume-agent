@@ -16,6 +16,29 @@ Code: `backend/app/services/agent_service.py` (the loop and the guardrails), `ag
 
 ## How it works
 
+### 1. It understands your request first
+
+Before any tool runs, your request is turned into a short form: what to do, the filters (title words, company,
+place, score, how recent, levels to include or leave out), how many jobs, which job you mean, and which changes
+the request allows. Small models fill in a form far more reliably than they plan and report in free text, and
+CareerPilot checks the form in code (`agent_intent.py`):
+
+- Numbers in your own words win: "scoring over 75", "5 jobs", "this week" override the model's reading.
+- A change (tracker entries, tailored resumes, letters) is only allowed when your words ask for it. If the model
+  reads "what's in my tracker?" as "add to tracker", nothing can be added.
+- A job you name ("the ML Engineer job at Sanderson"), one from the earlier list ("the second one") or a job
+  number ("job 55") is looked up in your saved jobs by CareerPilot, tracked jobs included. If none matches, you're
+  told plainly and the model never runs; if several match, it asks which.
+- A change with nothing saying which jobs ("add jobs to tracker") becomes a question with one-click answers, rather
+  than a guess.
+
+The page shows this as **Here's what I understood**. If the request makes changes and **Ask me before it makes
+changes** is ticked (it is unless you untick it), the agent waits: press **Go ahead**, **Cancel**, or reply to
+change it ("only 3"). Questions run straight away. If the model can't fill in the form, the request is read from
+your words alone and the page says so.
+
+### 2. Then it works, step by step
+
 ```
 your goal ──► local model (with the tool definitions)
                  │ asks to call tools            ▲ results (compact JSON)
@@ -157,7 +180,11 @@ run ids, tool names and outcomes, never what you asked or what the model wrote.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/agent` | The tools, their limits and the model in use |
-| POST | `/api/agent/runs` | Start a request: `{"goal": "..."}`, or reply to one: `{"goal": "yes", "previous_run_id": 4}` |
+| POST | `/api/agent/runs` | Start a request: `{"goal": "...", "confirm_changes": true}`, or reply to one: `{"goal": "yes", "previous_run_id": 4}` |
+| POST | `/api/agent/runs/{id}/confirm` | Go ahead with a request waiting for you (status `waiting`) |
 | GET | `/api/agent/runs/current` | The latest request, with every step and what it made |
 | GET | `/api/agent/runs`, `/api/agent/runs/{id}` | Recent requests, one request |
-| POST | `/api/agent/runs/{id}/stop` | Stop before the next step |
+| POST | `/api/agent/runs/{id}/stop` | Stop before the next step, or cancel a request that's waiting |
+
+A run's status is `running`, `stopping`, `stopped`, `completed` or `failed`, or `waiting` (for Go ahead) or
+`question` (its answer is a question for you; reply with `previous_run_id`). `intent` holds what was understood.

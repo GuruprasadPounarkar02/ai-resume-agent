@@ -5,7 +5,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-AgentRunStatus = Literal["running", "stopping", "stopped", "completed", "failed"]
+AgentRunStatus = Literal["running", "stopping", "stopped", "completed", "failed", "waiting", "question"]
 StepKind = Literal["thought", "tool", "check", "answer", "error"]
 StepStatus = Literal["ok", "error", "refused", "repeat"]
 LinkKind = Literal["job", "resume", "letter", "application"]
@@ -15,6 +15,8 @@ class AgentRequest(BaseModel):
     goal: str = Field(min_length=1, max_length=1000)
     # Reply to an earlier request ("yes, do that"): the agent sees what it asked and did then.
     previous_run_id: int | None = None
+    # Show what was understood and wait for "Go ahead" before making any change.
+    confirm_changes: bool = True
 
     @field_validator("goal")
     @classmethod
@@ -29,6 +31,26 @@ class AgentLink(BaseModel):
     kind: LinkKind
     id: int
     label: str
+
+
+class AgentIntentOut(BaseModel):
+    """What CareerPilot understood the request to be."""
+
+    summary: str = ""
+    tasks: list[str] = Field(default_factory=list)
+    task_labels: list[str] = Field(default_factory=list)
+    # The changes the request allows, as plain words ("add jobs to your tracker").
+    changes: list[str] = Field(default_factory=list)
+    change_labels: list[str] = Field(default_factory=list)
+    filters: dict[str, Any] = Field(default_factory=dict)
+    how_many: int | None = None
+    all_matching: bool = False
+    jobs: list[dict[str, Any]] = Field(default_factory=list)
+    question: str = ""
+    options: list[str] = Field(default_factory=list)
+    source: str = "model"
+    # CareerPilot answered itself (for example, a named job that isn't saved): no tools were needed.
+    direct: bool = False
 
 
 class AgentStepOut(BaseModel):
@@ -54,6 +76,7 @@ class AgentRunOut(BaseModel):
     tool_calls: int
     max_tool_calls: int
     previous_run_id: int | None
+    intent: AgentIntentOut | None = None
     steps: list[AgentStepOut]
     # Everything the run made, for you to review: drafts and tracker entries (newest last).
     made: list[AgentLink]

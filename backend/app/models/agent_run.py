@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -21,7 +21,8 @@ class AgentRun(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     goal: Mapped[str] = mapped_column(Text, nullable=False)
-    # running | stopping | stopped | completed | failed
+    # running | stopping | stopped | completed | failed, or waiting (for you to confirm what it
+    # understood before it changes anything) | question (it needs an answer from you first)
     status: Mapped[str] = mapped_column(String(10), nullable=False, index=True)
     message: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     answer: Mapped[str] = mapped_column(Text, nullable=False, default="")
@@ -31,6 +32,10 @@ class AgentRun(Base):
     previous_run_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("agent_runs.id", ondelete="SET NULL"), nullable=True
     )
+    # What CareerPilot understood the request to be (agent_intent.Understood), shown to you.
+    intent: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # Ask before making changes (tracker entries, tailored resumes, letters).
+    confirm_changes: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

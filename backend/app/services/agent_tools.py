@@ -78,6 +78,8 @@ class ToolContext:
     # ids (12345) when they can't find a job, and a guessed id can be a real, different job.
     seen_ids: set[int] = field(default_factory=set)
     known_names: set[str] = field(default_factory=set)
+    # The changes the request allows (tool names); None means not limited (tools called directly).
+    allowed_changes: set[str] | None = None
 
 
 @dataclass
@@ -284,6 +286,9 @@ class FindArgs(_Args):
         description="Only jobs at this company. Use it whenever the user names a company; it also "
         "finds jobs already in the tracker.",
     )
+    location: str = Field(
+        default="", max_length=100, description='Only jobs whose location contains this ("London").'
+    )
     min_score: int | None = Field(default=None, ge=0, le=100, description="Only jobs scoring at least this.")
     levels: list[ExperienceLevel] = Field(
         default_factory=list, max_length=7, description="Experience levels."
@@ -318,6 +323,7 @@ def find_jobs(ctx: ToolContext, args: FindArgs) -> ToolResult:
     filters = JobFilters(
         q=args.query.strip(),
         company=company,
+        location=re.sub(r"[%_]", " ", args.location).strip(),
         levels=list(args.levels),
         sort="match",
         min_score=args.min_score,

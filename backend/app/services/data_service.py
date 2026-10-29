@@ -203,6 +203,7 @@ def export(db: Session, settings: Settings) -> dict[str, Any]:
                 "id": r.id,
                 "goal": r.goal,
                 "status": r.status,
+                "understood": r.intent,
                 "answer": r.answer,
                 "created_at": _iso(r.created_at),
                 "steps": [
