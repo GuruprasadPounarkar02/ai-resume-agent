@@ -366,10 +366,11 @@ function StepItem({ step, finished }: { step: AgentStep; finished: boolean }) {
         </p>
         <p>{step.summary}</p>
         {step.links.length > 0 && (
-          <ul className="agent-links">
+          <ul className={`agent-links${step.links.some((l) => l.detail) ? " agent-links--detail" : ""}`}>
             {step.links.map((link) => (
               <li key={`${link.kind}-${link.id}`}>
                 <Link to={linkTo(link)}>{link.label}</Link>
+                {link.detail && <span className="muted"> · {link.detail}</span>}
               </li>
             ))}
           </ul>
@@ -391,6 +392,12 @@ function IntentCard({ intent }: { intent: AgentIntent }) {
     : intent.all_matching
       ? "All that match"
       : null;
+  const memory = intent.memory ?? {};
+  const leftOut = [
+    ...(memory.excluded ?? []).map((j) => j.label),
+    ...(memory.exclude_words ?? []).map((w) => `titles with “${w}”`),
+    ...(memory.exclude_levels ?? []).map((l) => `${l.replace("_", " ")} roles`),
+  ];
   return (
     <div className="agent-intent" aria-labelledby="intent-heading">
       <h3 id="intent-heading">Here’s what I understood</h3>
@@ -425,6 +432,18 @@ function IntentCard({ intent }: { intent: AgentIntent }) {
                 </span>
               ))}
             </dd>
+          </>
+        )}
+        {leftOut.length > 0 && (
+          <>
+            <dt>Leaving out</dt>
+            <dd>{leftOut.join("; ")}</dd>
+          </>
+        )}
+        {(memory.notes ?? []).length > 0 && (
+          <>
+            <dt>Keeping in mind</dt>
+            <dd>{(memory.notes ?? []).join("; ")}</dd>
           </>
         )}
         <dt>Changes</dt>

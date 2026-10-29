@@ -71,13 +71,16 @@ def test_a_change_waits_for_go_ahead_then_runs(make_app):
 
 
 def test_a_question_runs_straight_away_and_shows_what_it_understood(make_app):
-    ollama = ScriptedOllama([calls(("list_tracked", {})), answer("Nothing yet.")])
+    ollama = ScriptedOllama()
     ollama.intent = {"summary": "Show what's in your tracker", "tasks": ["show_tracker"]}
+    ollama.final = "Your tracker is empty."
     client = make_app(ollama)
     run = start(client, "What's in my tracker?")
     assert run["status"] == "completed"
     assert run["intent"]["task_labels"] == ["show your tracker"] and run["intent"]["changes"] == []
-    assert "The user asked for no changes" in first_message(ollama)
+    # A fixed plan: CareerPilot listed the tracker itself; the model only wrote the reply.
+    assert tool_steps(run) == [("list_tracked", "ok")] and ollama.agent_requests == []
+    assert run["answer"] == "Your tracker is empty."
 
 
 def test_a_waiting_request_can_be_cancelled_or_replaced(make_app):
@@ -150,13 +153,15 @@ def test_places_and_levels_are_tidied(make_app):
         u = agent_intent.complete(db, "find jobs in London, UK, not senior", form, None, [])
         assert u.filters["location"] == "London"
         assert u.filters["countries"] == ["United Kingdom"]
-        assert u.filters["levels"] == ["internship", "graduate", "entry_level", "junior", "mid"]
+        # Left out, not turned into levels to include: jobs whose level isn't stated still count.
+        assert "levels" not in u.filters
+        assert u.memory["exclude_levels"] == ["senior", "lead"]
     finally:
         db.close()
 
 
-def test_the_model_is_given_the_filters_to_use(make_app):
-    ollama = ScriptedOllama([calls(("find_jobs", {})), answer("Here they are.")])
+def test_the_plan_uses_the_filters_it_understood(make_app):
+    ollama = ScriptedOllama()
     ollama.intent = {
         "summary": "Find Python jobs scoring 70 or more",
         "tasks": ["find_jobs"],
@@ -164,9 +169,9 @@ def test_the_model_is_given_the_filters_to_use(make_app):
     }
     client = make_app(ollama)
     run = start(client, "find python jobs scoring over 70")
-    message = first_message(ollama)
-    assert 'Use these find_jobs filters: {"roles": ["Python"], "min_score": 70}' in message
     assert run["intent"]["filters"] == {"roles": ["Python"], "min_score": 70}
+    assert run["steps"][0]["tool"] == "find_jobs"
+    assert run["steps"][0]["arguments"] == {"roles": ["Python"], "min_score": 70, "limit": 8}
 
 
 def test_without_a_usable_form_the_request_is_read_from_its_words(make_app):
@@ -192,15 +197,12 @@ def test_the_job_from_the_earlier_list_is_used(make_app):
         "tasks": ["tailor_resume"],
         "earlier_positions": [2],
     }
-    ollama.script = [lambda body: calls(("tailor_resume", {"job_id": listed[1]})), answer("Done.")]
-    before = len(ollama.agent_requests)
     second = start(
         client, "tailor my resume for the second one", previous_run_id=first["id"], confirm_changes=False
     )
     assert [j["id"] for j in second["intent"]["jobs"]] == [listed[1]]
-    message = [m for m in ollama.agent_requests[before]["messages"] if m["role"] == "user"][-1]["content"]
-    assert f"job_id {listed[1]}" in message
     assert tool_steps(second) == [("tailor_resume", "ok")]
+    assert second["steps"][0]["arguments"] == {"job_id": listed[1]}
 
 
 def test_a_job_number_is_understood(make_app):

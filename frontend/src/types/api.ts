@@ -877,6 +877,8 @@ export type AgentStepStatus = "ok" | "error" | "refused" | "repeat";
 export type AgentLinkKind = "job" | "resume" | "letter" | "application";
 
 export interface AgentLink {
+  /** Facts written by CareerPilot for jobs in a list: company, place, score, tracker stage. */
+  detail?: string;
   kind: AgentLinkKind;
   id: number;
   label: string;
@@ -917,6 +919,13 @@ export interface AgentIntent {
   options: string[];
   source: string;
   direct: boolean;
+  /** Working memory carried through replies: what's left out and what to keep in mind. */
+  memory?: {
+    excluded?: { id: number; label: string }[];
+    exclude_words?: string[];
+    exclude_levels?: string[];
+    notes?: string[];
+  };
 }
 
 export interface AgentRun {

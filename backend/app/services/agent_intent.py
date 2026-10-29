@@ -110,6 +110,10 @@ class LLMIntent(BaseModel):
     how_many: int | None = Field(default=None, ge=1, le=20)
     all_matching: bool = False
     earlier_positions: list[int] = Field(default_factory=list, max_length=10)
+    # Working memory for replies: what to leave out from now on, and what you said to keep in mind.
+    exclude_earlier_positions: list[int] = Field(default_factory=list, max_length=10)
+    exclude_title_words: list[str] = Field(default_factory=list, max_length=6)
+    remember: list[str] = Field(default_factory=list, max_length=3)
 
     @field_validator("tasks", mode="before")
     @classmethod
@@ -137,6 +141,10 @@ tracked), search_new_jobs (search job sites for new listings), chat (anything el
 - how_many: a number of jobs asked for. all_matching: true for "all", "every", "each".
 - earlier_positions: for a reply, the positions in the earlier list it refers to ("the top two" = \
 [1, 2], "the second one" = [2]).
+- exclude_earlier_positions: jobs in the earlier list the user rules out ("forget that one" means \
+the job just discussed, the first in the list: [1]).
+- exclude_title_words: title words to leave out from now on ("no internships" = ["intern"]).
+- remember: short facts the user states about themselves to keep in mind ("Not a student any more").
 Leave out anything the request doesn't say. Never invent filters.
 
 Examples:
@@ -150,7 +158,10 @@ ML Engineer job at Sanderson", "tasks": ["tailor_resume"], "company": "Sanderson
 roles in London posted in the last 7 days", "tasks": ["find_jobs"], "title_words": ["Python"], \
 "location": "London", "posted_within_days": 7, "levels": ["junior"], "exclude_levels": ["senior"]}
 A reply "do that for the top two" after a list -> {"summary": "Do that for the first two jobs in the \
-list", "tasks": [...the earlier tasks...], "earlier_positions": [1, 2]}"""
+list", "tasks": [...the earlier tasks...], "earlier_positions": [1, 2]}
+A reply "ok forget that one since I'm not a student any more, show my top 3 other matches as a table" \
+-> {"summary": "Show your top 3 other matches as a table", "tasks": ["find_jobs"], "how_many": 3, \
+"exclude_earlier_positions": [1], "remember": ["Not a student any more"]}"""
 
 
 # ----------------------------------------------------------------------------- result
@@ -172,6 +183,9 @@ class Understood:
     answer: str = ""  # an answer code can give without the model (a named job that isn't saved)
     source: str = "model"  # "model", or "words" when the model couldn't fill the form
     direct: bool = False  # CareerPilot answered itself, without the model
+    # Working memory across replies: jobs left out ({id, label}), title words and levels left out,
+    # and what you said to keep in mind. Carried from the request you reply to.
+    memory: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -186,6 +200,7 @@ class Understood:
             "options": self.options,
             "source": self.source,
             "direct": bool(self.answer),
+            "memory": self.memory,
         }
 
     @classmethod
@@ -209,6 +224,15 @@ class Understood:
         if self.jobs:
             listed = "; ".join(f"job_id {j['id']}: {j['label']}" for j in self.jobs)
             parts.append(f"The job(s) the user means: {listed}. Use these job_id values.")
+        memory = self.memory or {}
+        if memory.get("excluded"):
+            left = "; ".join(f"job_id {j['id']} ({j['label']})" for j in memory["excluded"])
+            parts.append(f"The user ruled these out, so leave them out: {left}.")
+        if memory.get("exclude_words") or memory.get("exclude_levels"):
+            words = ", ".join([*memory.get("exclude_words", []), *memory.get("exclude_levels", [])])
+            parts.append(f"Leave out jobs with these in the title or level: {words}.")
+        if memory.get("notes"):
+            parts.append("The user has told you: " + "; ".join(memory["notes"]) + ".")
         if self.changes:
             parts.append("Changes allowed: " + ", ".join(sorted(self.changes)) + ".")
         else:
@@ -342,7 +366,8 @@ def complete(
     earlier_jobs: list[dict[str, Any]],
 ) -> Understood:
     """Check the model's form against your words and the saved jobs, and fill in what code can."""
-    out = Understood(source="model" if form is not None else "words")
+    # "model" only when the model actually said what is asked: fixed plans are used only then.
+    out = Understood(source="model" if form is not None and form.tasks else "words")
     form = form or LLMIntent()
     affirmative = previous is not None and agent_checks.is_affirmative(goal)
 
@@ -362,6 +387,16 @@ def complete(
         changes |= set(earlier.changes)
         tasks += [t for t in earlier.tasks if t not in tasks and t != "chat"]
     out.changes = sorted(changes)
+    # A task that makes something you didn't ask for is dropped ("what's in my tracker?" read as
+    # "add to tracker"), so the request is planned as what it is.
+    needs = {
+        "track_jobs": {"track_job"},
+        "tailor_resume": {"tailor_resume"},
+        "cover_letter": {"draft_cover_letter"},
+    }
+    tasks = [t for t in tasks if not (needs.get(t) and not needs[t] & changes)]
+    if "prepare_applications" in tasks and not changes:
+        tasks.remove("prepare_applications")
     for tool, task in (("track_job", "track_jobs"), ("tailor_resume", "tailor_resume")):
         if tool in changes and task not in tasks and "prepare_applications" not in tasks:
             tasks.append(task)
@@ -394,8 +429,9 @@ def complete(
     levels, excluded = _levels(form.levels), _levels(form.exclude_levels)
     if levels:
         filters["levels"] = [lv for lv in levels if lv not in excluded]
-    elif excluded:
-        filters["levels"] = [lv for lv in LEVELS if lv not in excluded]
+    # Levels left out ("not senior") aren't turned into a list of levels to include: that dropped
+    # every job whose level isn't stated (run 26 found nothing). They go into the memory instead,
+    # and CareerPilot leaves out only jobs at those levels.
     out.filters = filters
 
     if not words and not (form.company.strip() or form.job_title.strip()):
@@ -411,6 +447,13 @@ def complete(
         form.all_matching or bool(re.search(r"\b(all|every|each)\b", goal, re.I))
     )
     out.summary = _short(form.summary, 300) or _short(goal, 200)
+
+    if earlier is not None and previous is not None and not previous.steps:
+        # Changing a request that hadn't run yet ("only 3", "in London"): keep the rest of it.
+        for key, value in earlier.filters.items():
+            out.filters.setdefault(key, value)
+        if not out.how_many and not out.all_matching:
+            out.how_many, out.all_matching = earlier.how_many, earlier.all_matching
 
     # Which job is meant: from the earlier list, or named.
     if form.earlier_positions and earlier_jobs:
@@ -429,6 +472,17 @@ def complete(
             if not out.jobs and not out.question:
                 out.answer = ""
                 _resolve_named(db, out, "", name)
+    if (
+        not out.jobs
+        and earlier_jobs
+        and previous is not None
+        and previous.steps
+        and _THEM.search(goal)
+        and not words
+    ):
+        # "Now add them to my tracker": the jobs the earlier request showed.
+        out.jobs = list(earlier_jobs)
+    _remember(out, form, goal, earlier, earlier_jobs)
     numbered = [int(n) for n in _JOB_NUMBER.findall(goal)]
     if numbered and not out.jobs:
         # "Track job 55": a job number from the Jobs page.
@@ -508,6 +562,81 @@ def _resolve_named(db: Session, out: Understood, company: str, title: str) -> No
         out.jobs = [{"id": j.id, "label": label(j)} for j in candidates[:4]]
     else:
         out.jobs = [{"id": j.id, "label": label(j)} for j in candidates[:10]]
+
+
+_THEM = re.compile(r"\b(them|these|those|all of them|the same jobs?)\b", re.I)
+_FORGET = re.compile(
+    r"\b(forget|skip|drop|ignore|leave out|not|except|without|remove)\b"
+    r"[^.?!,\n]{0,15}\b(that one|this one|that job|it)\b",
+    re.I,
+)
+_NO_WORDS = re.compile(
+    r"\b(?:no|not|without|exclude|excluding|except|skip)\s+(internships?|interns?|contracts?|part[- ]time|"
+    r"temporary|senior|lead|graduate|apprenticeships?)\b",
+    re.I,
+)
+_WORD_LEVELS = {
+    "internship": "internship",
+    "internships": "internship",
+    "intern": "internship",
+    "interns": "internship",
+    "senior": "senior",
+    "lead": "lead",
+    "graduate": "graduate",
+}
+
+
+def _remember(
+    out: Understood,
+    form: LLMIntent,
+    goal: str,
+    earlier: Understood | None,
+    earlier_jobs: list[dict[str, Any]],
+) -> None:
+    """Working memory for a conversation: start from what the request you reply to remembered, and
+    add what this reply rules out or says. A fresh request starts with an empty memory."""
+    before = (earlier.memory if earlier is not None else None) or {}
+    excluded = list(before.get("excluded", []))
+    words = list(before.get("exclude_words", []))
+    levels = list(before.get("exclude_levels", []))
+    notes = list(before.get("notes", []))
+
+    positions = list(form.exclude_earlier_positions)
+    if not positions and earlier_jobs and _FORGET.search(goal):
+        positions = [1]  # "forget that one": the job just discussed
+    for p in positions:
+        if 1 <= p <= len(earlier_jobs) and all(j["id"] != earlier_jobs[p - 1]["id"] for j in excluded):
+            excluded.append(earlier_jobs[p - 1])
+    for word in [*form.exclude_title_words, *(m.group(1) for m in _NO_WORDS.finditer(goal))]:
+        key = word.casefold().strip()
+        level = _WORD_LEVELS.get(key)
+        if level:
+            if level not in levels:
+                levels.append(level)
+        elif key:
+            stem = re.sub(r"(ships?|s)$", "", key) or key
+            if stem not in words:
+                words.append(stem)
+    for level in _levels(form.exclude_levels):
+        if level not in levels:
+            levels.append(level)
+    for note in form.remember:
+        note = _short(" ".join(note.split()), 120)
+        if note and note.casefold() not in {n.casefold() for n in notes}:
+            notes.append(note)
+
+    out.memory = {
+        k: v
+        for k, v in {
+            "excluded": excluded[-10:],
+            "exclude_words": words[-6:],
+            "exclude_levels": levels,
+            "notes": notes[-6:],
+        }.items()
+        if v
+    }
+    gone = {j["id"] for j in excluded}
+    out.jobs = [j for j in out.jobs if j["id"] not in gone]
 
 
 # "the ML Engineer job", "this role": one job is meant, so there's no need to ask which.

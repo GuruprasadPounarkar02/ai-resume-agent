@@ -31,6 +31,8 @@ class AgentLink(BaseModel):
     kind: LinkKind
     id: int
     label: str
+    # Facts written by CareerPilot, for jobs in a list: company, place, score, tracker stage.
+    detail: str = ""
 
 
 class AgentIntentOut(BaseModel):
@@ -49,6 +51,7 @@ class AgentIntentOut(BaseModel):
     question: str = ""
     options: list[str] = Field(default_factory=list)
     source: str = "model"
+    memory: dict[str, Any] = Field(default_factory=dict)
     # CareerPilot answered itself (for example, a named job that isn't saved): no tools were needed.
     direct: bool = False
 

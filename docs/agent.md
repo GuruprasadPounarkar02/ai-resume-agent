@@ -37,7 +37,35 @@ changes** is ticked (it is unless you untick it), the agent waits: press **Go ah
 change it ("only 3"). Questions run straight away. If the model can't fill in the form, the request is read from
 your words alone and the page says so.
 
-### 2. Then it works, step by step
+### 2. Common requests run a fixed plan
+
+When the model has said what is asked, the most common requests are carried out by CareerPilot itself, with the
+same checks and limits as the model's own tool calls:
+
+| Request | Plan |
+| --- | --- |
+| "What's in my tracker?" | list the tracker |
+| "Find AI jobs in London posted this week" | look through saved jobs with those filters |
+| "Search for new jobs" | search the job sites, then list what matches |
+| "How well do I match job 55?" | explain that match |
+| "Add my 5 best Python matches to my tracker" | find them, then add them in one go |
+| "Prepare applications for my best two" | find them, tailor a resume and write a letter for each, add them to the tracker |
+
+The model then writes the reply from the results (job numbers and names in it are checked as below). Anything
+else, or a request the model couldn't classify, goes to the step-by-step agent.
+
+### Working memory in a conversation
+
+Replies remember what you've ruled out and what you've said, and CareerPilot enforces it in code:
+
+- "Forget that one" leaves out the job just discussed, from every later list and every change.
+- "No internships", "not senior" leave those out from then on.
+- Things you say about yourself ("I'm not a student any more") are passed on to the agent.
+
+**Here's what I understood** shows them under **Leaving out** and **Keeping in mind**. "Now add them to my
+tracker" means the jobs just shown. A new request typed at the top starts with an empty memory.
+
+### 3. Otherwise it works step by step
 
 ```
 your goal ──► local model (with the tool definitions)
@@ -92,6 +120,8 @@ All of these are enforced in code, not left to the model:
   sentences, and match scores come from the deterministic scorer, not from the model.
 - **Untrusted text:** results sent to the model are short JSON fields (titles cut to 100 characters, no full
   descriptions), and the instructions tell the model that text from listings is data, not instructions.
+- **Facts on every job:** jobs listed in a step show company, place, score and tracker stage, written by
+  CareerPilot from your data, not by the model.
 - **What you see is written by CareerPilot:** each step's line ("Made a tailored resume (v1) … 2 blocked by the claim
   check") is built from the tool's result, not from what the model says. The final answer is the model's own words,
   and the page says so.

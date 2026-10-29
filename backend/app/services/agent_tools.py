@@ -80,6 +80,10 @@ class ToolContext:
     known_names: set[str] = field(default_factory=set)
     # The changes the request allows (tool names); None means not limited (tools called directly).
     allowed_changes: set[str] | None = None
+    # Working memory: jobs, title words and levels you ruled out earlier in the conversation.
+    excluded_ids: set[int] = field(default_factory=set)
+    exclude_words: list[str] = field(default_factory=list)
+    exclude_levels: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -338,10 +342,16 @@ def find_jobs(ctx: ToolContext, args: FindArgs) -> ToolResult:
     # The database matches the words anywhere in the title; keep whole words only, so "AI" doesn't
     # match "Maintenance".
     whole = [re.compile(rf"(?<!\w){re.escape(w)}(?!\w)", re.I) for w in words]
+    left_out = [re.compile(rf"(?<!\w){re.escape(w)}", re.I) for w in ctx.exclude_words]
     rows = [
         j
         for j in out.items
-        if (include_tracked or j.application is None) and (not whole or any(p.search(j.title) for p in whole))
+        if (include_tracked or j.application is None)
+        and (not whole or any(p.search(j.title) for p in whole))
+        # What you ruled out earlier in the conversation stays out.
+        and j.id not in ctx.excluded_ids
+        and not any(p.search(j.title) for p in left_out)
+        and j.experience_level not in ctx.exclude_levels
     ][: args.limit]
     ctx.looked = True
     if not ctx.tracked:
@@ -391,8 +401,18 @@ def find_jobs(ctx: ToolContext, args: FindArgs) -> ToolResult:
     return ToolResult(
         data=data,
         summary=summary,
-        links=[{"kind": "job", "id": j.id, "label": _short(j.title, 60)} for j in rows],
+        links=[{"kind": "job", "id": j.id, "label": _short(j.title, 60), "detail": _detail(j)} for j in rows],
     )
+
+
+def _detail(job: Any) -> str:
+    """Company, place and score for a job in a list: the facts, written by CareerPilot."""
+    parts = [_short(job.company, 40), _short(job.location, 40)]
+    if job.match:
+        parts.append(f"score {job.match.overall_score}")
+    if job.application:
+        parts.append(f"in tracker: {job.application.status_label}")
+    return " · ".join(p for p in parts if p)
 
 
 class JobArgs(_Args):

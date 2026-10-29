@@ -556,6 +556,37 @@ describe("AI agent page", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows what it remembers and the facts for each job", async () => {
+    mockFetch({
+      "GET /api/agent": () => json(info),
+      "GET /api/agent/runs/current": () =>
+        json(
+          run({
+            status: "completed",
+            intent: intent({
+              changes: [],
+              change_labels: [],
+              memory: {
+                excluded: [{ id: 296, label: "Software Engineering Internship 2027 at Riverlane" }],
+                exclude_levels: ["internship"],
+                notes: ["Not a student any more"],
+              },
+            }),
+            steps: [
+              step({
+                links: [{ kind: "job", id: 9, label: "AI Engineer", detail: "Harnham · London · score 77" }],
+              }),
+            ],
+          }),
+        ),
+      "GET /api/agent/runs": () => json([]),
+    });
+    renderPage();
+    expect(await screen.findByText("Software Engineering Internship 2027 at Riverlane; internship roles")).toBeInTheDocument();
+    expect(screen.getByText("Not a student any more")).toBeInTheDocument();
+    expect(screen.getByText(/Harnham · London · score 77/)).toBeInTheDocument();
+  });
+
   it("opens an earlier request from the list", async () => {
     const user = userEvent.setup();
     const { calls } = mockFetch({

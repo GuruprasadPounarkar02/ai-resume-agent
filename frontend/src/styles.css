@@ -3399,6 +3399,10 @@ a.button {
 .agent-track-result {
   font-size: var(--step--1);
 }
+.agent-links--detail {
+  flex-direction: column;
+  gap: 0.2rem;
+}
 .agent-answer,
 .agent-made {
   margin-top: 1.25rem;
